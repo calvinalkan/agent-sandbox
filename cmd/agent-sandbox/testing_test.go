@@ -95,6 +95,8 @@ func RunBinary(t *testing.T, args ...string) (string, string, int) {
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
+	cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+t.TempDir())
+
 	err := cmd.Run()
 	code := 0
 
@@ -126,6 +128,10 @@ func RunBinaryWithEnv(t *testing.T, env map[string]string, args ...string) (stri
 
 	if _, ok := env["PATH"]; !ok {
 		cmd.Env = append(cmd.Env, "PATH="+os.Getenv("PATH"))
+	}
+
+	if _, ok := env["XDG_CONFIG_HOME"]; !ok {
+		cmd.Env = append(cmd.Env, "XDG_CONFIG_HOME="+t.TempDir())
 	}
 
 	err := cmd.Run()
@@ -205,9 +211,10 @@ func NewCLITester(t *testing.T) *CLI {
 		t:   t,
 		Dir: dir,
 		Env: map[string]string{
-			"HOME":   dir,
-			"PATH":   systemPath(),
-			"TMPDIR": tmpDir,
+			"HOME":            dir,
+			"PATH":            systemPath(),
+			"TMPDIR":          tmpDir,
+			"XDG_CONFIG_HOME": t.TempDir(),
 		},
 	}
 }
@@ -220,9 +227,10 @@ func NewCLITesterAt(t *testing.T, dir string) *CLI {
 		t:   t,
 		Dir: dir,
 		Env: map[string]string{
-			"HOME":   dir,
-			"PATH":   systemPath(),
-			"TMPDIR": t.TempDir(),
+			"HOME":            dir,
+			"PATH":            systemPath(),
+			"TMPDIR":          t.TempDir(),
+			"XDG_CONFIG_HOME": t.TempDir(),
 		},
 	}
 }

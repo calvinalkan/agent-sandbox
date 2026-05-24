@@ -41,6 +41,13 @@ func Run(stdin io.Reader, stdout, stderr io.Writer, args []string, env map[strin
 		return 1
 	}
 
+	args, err = restoreArgsFromSystemdRunReexec(args, env)
+	if err != nil {
+		fprintError(stderr, err)
+
+		return 1
+	}
+
 	// As a first step, check if we're in "multicall mode".
 	//
 	// When a command like "git" is wrapped, the agent-sandbox binary is mounted
@@ -95,6 +102,10 @@ func Run(stdin io.Reader, stdout, stderr io.Writer, args []string, env map[strin
 	flags.Bool("docker", false, "Enable docker socket access")
 	flags.Bool("dry-run", false, "Print bwrap command without executing")
 	flags.Bool("debug", false, "Print sandbox startup details to stderr")
+	flags.String("memory", "", "Set recursive cgroup RAM limit, e.g. 12G, 512M; use systemd size suffixes, not GB/MB")
+	flags.String("swap", "", "Set recursive cgroup swap limit, e.g. 1G, 512M, or 0; use systemd size suffixes")
+	flags.Uint64("tasks", 0, "Set recursive cgroup task/thread limit")
+	flags.String("cpu", "", "Set optional recursive CPU quota, e.g. 300%")
 	flags.StringArray("ro", nil, "Add read-only path")
 	flags.StringArray("rw", nil, "Add read-write path")
 	flags.StringArray("exclude", nil, "Add excluded path")
@@ -185,6 +196,35 @@ func Run(stdin io.Reader, stdout, stderr io.Writer, args []string, env map[strin
 	dryRun, _ := flags.GetBool("dry-run")
 
 	go func() {
+		if !dryRun {
+			systemdScopeExitCode, ranViaSystemdScope, systemdScopeErr := runViaSystemdScopeIfNeeded(
+				ctx,
+				stdin,
+				stdout,
+				stderr,
+				args,
+				env,
+				cfg.Limits,
+			)
+			if systemdScopeErr != nil {
+				done <- sandboxResult{err: systemdScopeErr}
+
+				return
+			}
+
+			if ranViaSystemdScope {
+				done <- sandboxResult{exitCode: systemdScopeExitCode}
+
+				return
+			}
+		}
+
+		// These env vars are only for the host-side systemd re-entry. Do not expose
+		// them to the sandboxed command environment, where wrapped commands also run
+		// the agent-sandbox binary in multicall mode.
+		delete(env, systemdScopeActiveEnv)
+		delete(env, systemdScopeArgsEnv)
+
 		exitCode, execErr := ExecuteSandbox(ctx, &ExecuteSandboxInput{
 			Stdin:  stdin,
 			Stdout: stdout,
@@ -263,6 +303,10 @@ Flags:
       --docker           Enable docker socket access
       --dry-run          Print bwrap command without executing
       --debug            Print sandbox startup details to stderr
+      --memory <size>    Set recursive cgroup RAM limit, e.g. 12G, 512M (systemd suffixes: K/M/G/T, not KB/MB/GB/TB)
+      --swap <size>      Set recursive cgroup swap limit, e.g. 1G, 512M, or 0
+      --tasks <n>        Set recursive cgroup task/thread limit
+      --cpu <quota>      Set optional recursive CPU quota, e.g. 300%
       --ro <path>        Add read-only path (repeatable)
       --rw <path>        Add read-write path (repeatable)
       --exclude <path>   Exclude path from sandbox (repeatable)
@@ -271,6 +315,8 @@ Flags:
 Examples:
   agent-sandbox echo hello
   agent-sandbox --network=false bash
+  agent-sandbox --memory 12G --swap 1G --tasks 256 pi
+  agent-sandbox --memory 8G --swap 0 --cpu 300% claude
   agent-sandbox --ro /data --rw /tmp/out my-script.sh
   agent-sandbox --check`
 

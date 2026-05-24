@@ -581,9 +581,10 @@ func Test_Sandbox_WorkingDirectory_Is_Writable_By_Default(t *testing.T) {
 		t:   t,
 		Dir: workDir,
 		Env: map[string]string{
-			"HOME":   homeDir,
-			"PATH":   systemPath(),
-			"TMPDIR": tmpDir,
+			"HOME":            homeDir,
+			"PATH":            systemPath(),
+			"TMPDIR":          tmpDir,
+			"XDG_CONFIG_HOME": t.TempDir(),
 		},
 	}
 
@@ -1098,9 +1099,10 @@ func Test_Sandbox_Project_Config_Ro_Wins_Over_Rw_For_Same_Path_In_Same_Layer(t *
 		t:   t,
 		Dir: workDir,
 		Env: map[string]string{
-			"HOME":   homeDir,
-			"PATH":   systemPath(),
-			"TMPDIR": tmpDir,
+			"HOME":            homeDir,
+			"PATH":            systemPath(),
+			"TMPDIR":          tmpDir,
+			"XDG_CONFIG_HOME": t.TempDir(),
 		},
 	}
 

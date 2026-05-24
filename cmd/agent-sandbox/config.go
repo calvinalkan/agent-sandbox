@@ -24,10 +24,11 @@ type LoadConfigInput struct {
 
 // Config holds the application configuration.
 type Config struct {
-	Network    *bool                  `json:"network,omitempty"`
-	Docker     *bool                  `json:"docker,omitempty"`
-	Filesystem FilesystemConfig       `json:"filesystem"`
-	Commands   map[string]CommandRule `json:"commands,omitempty"`
+	Network    *bool                    `json:"network,omitempty"`
+	Docker     *bool                    `json:"docker,omitempty"`
+	Limits     systemdScopeLimitsConfig `json:"limits"`
+	Filesystem FilesystemConfig         `json:"filesystem"`
+	Commands   map[string]CommandRule   `json:"commands,omitempty"`
 
 	// Resolved (not serialized)
 	EffectiveCwd string `json:"-"`
@@ -49,6 +50,17 @@ type FilesystemConfig struct {
 	Ro      []string `json:"ro,omitempty"`
 	Rw      []string `json:"rw,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
+}
+
+// systemdScopeLimitsConfig holds optional recursive process-tree limits.
+// When any field is set, agent-sandbox re-execs itself inside a systemd user
+// scope before starting bwrap, so the limit applies to agent-sandbox, bwrap,
+// and the sandboxed command tree.
+type systemdScopeLimitsConfig struct {
+	Memory string `json:"memory,omitempty"`
+	Swap   string `json:"swap,omitempty"`
+	Tasks  uint64 `json:"tasks,omitempty"`
+	CPU    string `json:"cpu,omitempty"`
 }
 
 // CommandRuleKind represents the type of command wrapper rule.
@@ -274,6 +286,22 @@ func applyCLIFlags(cfg *Config, flags *pflag.FlagSet) error {
 		cfg.Docker = &val
 	}
 
+	if flags.Changed("memory") {
+		cfg.Limits.Memory, _ = flags.GetString("memory")
+	}
+
+	if flags.Changed("swap") {
+		cfg.Limits.Swap, _ = flags.GetString("swap")
+	}
+
+	if flags.Changed("tasks") {
+		cfg.Limits.Tasks, _ = flags.GetUint64("tasks")
+	}
+
+	if flags.Changed("cpu") {
+		cfg.Limits.CPU, _ = flags.GetString("cpu")
+	}
+
 	// Extract and store CLI filesystem paths for source tracking
 	var ro, rw, exclude []string
 	if flags.Changed("ro") {
@@ -480,6 +508,22 @@ func mergeConfigs(base, override *Config) Config {
 
 	if override.Docker != nil {
 		result.Docker = override.Docker
+	}
+
+	if override.Limits.Memory != "" {
+		result.Limits.Memory = override.Limits.Memory
+	}
+
+	if override.Limits.Swap != "" {
+		result.Limits.Swap = override.Limits.Swap
+	}
+
+	if override.Limits.Tasks != 0 {
+		result.Limits.Tasks = override.Limits.Tasks
+	}
+
+	if override.Limits.CPU != "" {
+		result.Limits.CPU = override.Limits.CPU
 	}
 
 	// Merge filesystem config: arrays are concatenated per spec

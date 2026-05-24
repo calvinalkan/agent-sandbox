@@ -35,6 +35,10 @@ Flag parsing stops at the first non-flag argument (the command).
 | `--docker` | | off | Docker socket access |
 | `--dry-run` | | off | Print bwrap command without executing |
 | `--debug` | | off | Print sandbox startup details to stderr |
+| `--memory SIZE` | | | Set recursive cgroup RAM limit, e.g. `12G`, `512M` (systemd suffixes: `K`/`M`/`G`/`T`, not `KB`/`MB`/`GB`/`TB`) |
+| `--swap SIZE` | | | Set recursive cgroup swap limit, e.g. `1G`, `512M`, or `0` |
+| `--tasks N` | | | Set recursive cgroup task/thread limit |
+| `--cpu QUOTA` | | | Set optional recursive CPU quota, e.g. `300%` |
 | `--ro PATH` | | | Add read-only path (repeatable) |
 | `--rw PATH` | | | Add read-write path (repeatable) |
 | `--exclude PATH` | | | Add excluded/hidden path (repeatable) |
@@ -165,11 +169,97 @@ Each location supports either `.json` or `.jsonc` extension, but not both. If bo
     "git": "@git",
     "rm": false
   },
+
+  "limits": {
+    "memory": "12G",
+    "swap": "1G",
+    "tasks": 256,
+    "cpu": "300%"
+  },
   
   "network": true,
   "docker": false
 }
 ```
+
+---
+
+### Resource Limits
+
+`agent-sandbox` can optionally apply host-side process-tree limits before it starts the `bwrap` filesystem sandbox.
+These limits are intended as an operational safety guardrail against accidental runaway agents, build tools, fork/thread explosions, or memory-allocation loops. They are not a security boundary.
+
+**Config structure:**
+```jsonc
+{
+  "limits": {
+    "memory": "12G",  // systemd MemoryMax; use suffixes like K/M/G/T, not KB/MB/GB/TB
+    "swap": "1G",     // systemd MemorySwapMax; use "0" to disable swap for the scope
+    "tasks": 256,     // systemd TasksMax
+    "cpu": "300%"     // optional systemd CPUQuota; 300% means up to three full CPU cores
+  }
+}
+```
+
+All fields are optional. If no `limits` field is set, `agent-sandbox` starts `bwrap` directly and no cgroup wrapper is used.
+
+**CLI overrides:**
+```bash
+agent-sandbox --memory 12G --swap 1G --tasks 256 pi
+agent-sandbox --memory 8G --swap 0 --cpu 300% claude
+```
+
+**Execution flow with limits enabled:**
+
+```text
+user runs: agent-sandbox pi
+        |
+        v
+host agent-sandbox loads config/flags
+        |
+        v
+limits configured and AGENT_SANDBOX_LIMITS_ACTIVE != 1?
+        |
+        +-- yes --> systemd-run --user --scope -p MemoryMax=... agent-sandbox pi
+        |                                                        |
+        |                                                        v
+        |                                          re-enter agent-sandbox with
+        |                                          AGENT_SANDBOX_LIMITS_ACTIVE=1
+        |                                                        |
+        +-- no --------------------------------------------------+
+                                                                 |
+                                                                 v
+                                                        start bwrap sandbox
+                                                                 |
+                                                                 v
+                                                        run requested command
+```
+
+Process tree:
+
+```text
+systemd user scope / cgroup
+└── agent-sandbox
+    └── bwrap
+        └── requested command
+            └── child processes
+```
+
+The cgroup limit applies recursively to the whole tree inside the systemd scope: `agent-sandbox`, `bwrap`, the requested command, and any descendants. If the scope exceeds its memory/swap limits, kernel/systemd OOM handling kills the limited scope rather than allowing the host to become unresponsive.
+
+**Loop-prevention marker:**
+
+`AGENT_SANDBOX_LIMITS_ACTIVE=1` is only a control-flow marker used to prevent recursive self-wrapping:
+
+```text
+agent-sandbox -> systemd-run agent-sandbox -> systemd-run agent-sandbox -> ...
+```
+
+This environment variable is not a security boundary and should not be treated as proof that limits are enforced. It is checked before the requested agent/command is launched, and internal limit-control environment variables are removed before constructing the sandboxed command environment. A user who intentionally sets this environment variable before invoking `agent-sandbox` can bypass the convenience wrapper, but that user could also choose not to run `agent-sandbox` at all. The actual enforcement mechanism is the systemd cgroup, not the environment marker.
+
+**Layering with `bwrap`:**
+
+`bwrap` does not provide recursive memory limits. Therefore resource limits are applied outside and before `bwrap`, while filesystem and namespace isolation are still handled by `bwrap`.
 
 ---
 

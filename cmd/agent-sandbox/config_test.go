@@ -160,6 +160,60 @@ func Test_LoadConfig_Explicit_Config_Replaces_Project_But_Not_Global(t *testing.
 	}).run(t)
 }
 
+func Test_LoadConfig_Loads_Systemd_Scope_Properties_When_Project_Config_Sets_Limits(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.jsonc": `{
+				"limits": {
+					"memory": "12G",
+					"swap": "1G",
+					"tasks": 256,
+					"cpu": "300%"
+				}
+			}`,
+		},
+		want: Config{
+			Network:  boolPtr(true),
+			Docker:   boolPtr(false),
+			Limits:   systemdScopeLimitsConfig{Memory: "12G", Swap: "1G", Tasks: 256, CPU: "300%"},
+			Commands: defaultCommands(),
+		},
+	}).run(t)
+}
+
+func Test_LoadConfig_Merges_Systemd_Scope_Properties_When_Project_Overrides_Global_Limits(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		globalFiles: map[string]string{
+			"agent-sandbox/config.jsonc": `{
+				"limits": {
+					"memory": "12G",
+					"swap": "1G",
+					"tasks": 256,
+					"cpu": "300%"
+				}
+			}`,
+		},
+		files: map[string]string{
+			".agent-sandbox.jsonc": `{
+				"limits": {
+					"memory": "8G",
+					"swap": "0"
+				}
+			}`,
+		},
+		want: Config{
+			Network:  boolPtr(true),
+			Docker:   boolPtr(false),
+			Limits:   systemdScopeLimitsConfig{Memory: "8G", Swap: "0", Tasks: 256, CPU: "300%"},
+			Commands: defaultCommands(),
+		},
+	}).run(t)
+}
+
 // =============================================================================
 // Filesystem Arrays
 // =============================================================================

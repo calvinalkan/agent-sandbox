@@ -111,6 +111,13 @@ func (d *DebugLogger) Config(cfg *Config, flags FlagChecker) {
 
 	d.Logf("docker: %t (%s)", dockerVal, dockerSource)
 
+	if cfg.Limits.IsAnyEnabled() {
+		d.Logf("limits.memory: %q", cfg.Limits.Memory)
+		d.Logf("limits.swap: %q", cfg.Limits.Swap)
+		d.Logf("limits.tasks: %d", cfg.Limits.Tasks)
+		d.Logf("limits.cpu: %q", cfg.Limits.CPU)
+	}
+
 	if len(cfg.Filesystem.Presets) > 0 {
 		d.Logf("filesystem.presets: %v", cfg.Filesystem.Presets)
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,6 +65,7 @@ func Test_Run_Global_Help_Shows_Description_And_Examples(t *testing.T) {
 	// Verify examples are present
 	AssertContains(t, stdout, "Examples:")
 	AssertContains(t, stdout, "agent-sandbox echo hello")
+	AssertContains(t, stdout, "agent-sandbox --memory 12G --swap 1G --tasks 256 pi")
 }
 
 func Test_Run_Shows_Version_When_Version_Flag(t *testing.T) {
@@ -195,6 +198,151 @@ func Test_Run_Help_Shows_Network_Flag(t *testing.T) {
 	}
 
 	AssertContains(t, stdout, "--network")
+}
+
+func Test_Run_Help_Shows_Resource_Limit_Flags_When_Help_Flag_Is_Used(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+	stdout, _, code := c.Run("--help")
+
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+
+	AssertContains(t, stdout, "--memory <size>")
+	AssertContains(t, stdout, "--swap <size>")
+	AssertContains(t, stdout, "--tasks <n>")
+	AssertContains(t, stdout, "--cpu <quota>")
+}
+
+func Test_Run_Reexecs_Through_Systemd_Scope_And_Runs_Git_Wrapper_When_Limits_Are_Configured(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+
+	workDir := t.TempDir()
+	homeDir := t.TempDir()
+	tmpDir := t.TempDir()
+	xdgDir := t.TempDir()
+	fakeBinDir := t.TempDir()
+
+	// The command we run later calls `git status`. Initializing a real repo makes
+	// that command exercise the normal git wrapper/multicall path inside bwrap.
+	NewGitRepoAt(t, workDir)
+
+	// Project config enables all systemd scope properties. The test asserts these
+	// exact values are translated into systemd-run -p/--property arguments.
+	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.jsonc"), `{
+		"limits": {
+			"memory": "64M",
+			"swap": "0",
+			"tasks": 123,
+			"cpu": "150%"
+		}
+	}`)
+
+	// The fake systemd-run lets this test cover our systemd integration without
+	// requiring a real user systemd bus in the test environment.
+	//
+	// It behaves like the small subset of systemd-run we rely on:
+	//   - record every argv entry it received, so assertions can verify the
+	//     generated --property=... cgroup settings
+	//   - record the re-entry env vars, so assertions can verify agent-sandbox set
+	//     the loop-prevention marker and original-argv payload
+	//   - scan to the `--` separator and exec the command after it, matching
+	//     `systemd-run ... -- /path/to/agent-sandbox`
+	//
+	// That final exec is important: the test does not stop at "called systemd-run".
+	// It continues into the real agent-sandbox re-entry and then into real bwrap.
+	fakeSystemdRunArgvOutputPath := filepath.Join(t.TempDir(), "fake-systemd-run-argv.txt")
+	fakeSystemdRunScopeActiveEnvOutputPath := filepath.Join(t.TempDir(), "fake-systemd-run-scope-active-env.txt")
+	fakeSystemdRunScopeArgsJSONEnvOutputPath := filepath.Join(t.TempDir(), "fake-systemd-run-scope-args-json-env.txt")
+
+	fakeSystemdRun := filepath.Join(fakeBinDir, "systemd-run")
+
+	err := os.WriteFile(fakeSystemdRun, []byte(`#!/usr/bin/env bash
+set -euo pipefail
+# Test-only output path: where this fake writes the complete systemd-run argv.
+printf '%s\n' "$@" > "$FAKE_SYSTEMD_RUN_ARGV_OUTPUT_PATH"
+# Test-only output path: where this fake writes AGENT_SANDBOX_LIMITS_ACTIVE.
+printf '%s\n' "${AGENT_SANDBOX_LIMITS_ACTIVE:-}" > "$FAKE_SYSTEMD_RUN_SCOPE_ACTIVE_ENV_OUTPUT_PATH"
+# Test-only output path: where this fake writes AGENT_SANDBOX_LIMITS_ARGS_JSON.
+printf '%s\n' "${AGENT_SANDBOX_LIMITS_ARGS_JSON:-}" > "$FAKE_SYSTEMD_RUN_SCOPE_ARGS_JSON_ENV_OUTPUT_PATH"
+# Find systemd-run's command separator: everything after -- is the command to exec.
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--" ]; then
+    # Drop the -- separator, then replace this fake process with the requested command.
+    shift
+    exec "$@"
+  fi
+  # Skip systemd-run flags/properties until the separator is found.
+  shift
+done
+echo "fake systemd-run: missing --" >&2
+exit 97
+`), 0o755)
+	if err != nil {
+		t.Fatalf("failed to write fake systemd-run: %v", err)
+	}
+
+	// Put fakeBinDir first so agent-sandbox finds our fake systemd-run, while all
+	// other commands still resolve from the normal system PATH. The FAKE_SYSTEMD_RUN_*
+	// variables are test-only output paths consumed by the fake systemd-run script.
+	env := map[string]string{
+		"HOME":                              homeDir,
+		"PATH":                              fakeBinDir + ":" + systemPath(),
+		"TMPDIR":                            tmpDir,
+		"XDG_CONFIG_HOME":                   xdgDir,
+		"FAKE_SYSTEMD_RUN_ARGV_OUTPUT_PATH": fakeSystemdRunArgvOutputPath,
+		"FAKE_SYSTEMD_RUN_SCOPE_ACTIVE_ENV_OUTPUT_PATH":    fakeSystemdRunScopeActiveEnvOutputPath,
+		"FAKE_SYSTEMD_RUN_SCOPE_ARGS_JSON_ENV_OUTPUT_PATH": fakeSystemdRunScopeArgsJSONEnvOutputPath,
+	}
+
+	// This starts the real binary. Expected flow:
+	//   1. outer agent-sandbox reads limits and calls fake systemd-run
+	//   2. fake systemd-run records env/args and execs agent-sandbox after `--`
+	//   3. re-entered agent-sandbox restores the original argv
+	//   4. re-entered agent-sandbox starts real bwrap
+	//   5. bash runs inside bwrap
+	//
+	// The bash script verifies internal systemd re-entry env does not leak into
+	// the sandbox, then runs git so the mounted git wrapper/multicall path is
+	// exercised after re-entry.
+	stdout, stderr, code := RunBinaryWithEnv(t, env, "-C", workDir, "bash", "-c", `
+		printf 'sandbox-command-started\n'
+		test -z "${AGENT_SANDBOX_LIMITS_ACTIVE-}"
+		test -z "${AGENT_SANDBOX_LIMITS_ARGS_JSON-}"
+		git status --short >/dev/null
+		printf 'git-wrapper-ok\n'
+	`)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\nstderr: %s", code, stderr)
+	}
+
+	AssertContains(t, stdout, "sandbox-command-started")
+	AssertContains(t, stdout, "git-wrapper-ok")
+
+	// Verify the config values became the intended systemd-run scope properties.
+	systemdArgs := mustReadFile(t, fakeSystemdRunArgvOutputPath)
+	AssertContains(t, systemdArgs, "--user")
+	AssertContains(t, systemdArgs, "--scope")
+	AssertContains(t, systemdArgs, "--property=MemoryMax=64M")
+	AssertContains(t, systemdArgs, "--property=MemorySwapMax=0")
+	AssertContains(t, systemdArgs, "--property=TasksMax=123")
+	AssertContains(t, systemdArgs, "--property=CPUQuota=150%")
+	AssertContains(t, systemdArgs, "--property=OOMPolicy=kill")
+
+	// Verify the re-entry marker and original argv payload were passed only to the
+	// systemd-run child. The bash script above separately checks they were scrubbed
+	// before the sandboxed command environment was constructed.
+	systemdScopeActive := strings.TrimSpace(mustReadFile(t, fakeSystemdRunScopeActiveEnvOutputPath))
+	if systemdScopeActive != "1" {
+		t.Fatalf("%s = %q, want 1", systemdScopeActiveEnv, systemdScopeActive)
+	}
+
+	systemdScopeArgs := mustReadFile(t, fakeSystemdRunScopeArgsJSONEnvOutputPath)
+	AssertContains(t, systemdScopeArgs, "bash")
+	AssertContains(t, systemdScopeArgs, "git-wrapper-ok")
 }
 
 func Test_Config_Uses_Defaults_When_No_Config_File(t *testing.T) {
