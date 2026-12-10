@@ -73,6 +73,8 @@ func expandPresets(presets []string, env Environment) ([]Mount, error) {
 			RWTry("~/.claude"),
 			RWTry("~/.claude.json"),
 			RWTry("~/.pi"),
+			RWTry("~/.gemini"),
+			RWTry("~/.config/antigravity"),
 		)
 	}
 

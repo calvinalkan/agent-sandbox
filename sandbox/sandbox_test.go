@@ -2812,6 +2812,8 @@ func Test_Sandbox_Presets_EmitExpectedMounts_When_AgentsEnabled(t *testing.T) {
 	mustCreateDir(t, filepath.Join(env.HomeDir, ".codex"))
 	mustCreateDir(t, filepath.Join(env.HomeDir, ".claude"))
 	mustCreateDir(t, filepath.Join(env.HomeDir, ".pi"))
+	mustCreateDir(t, filepath.Join(env.HomeDir, ".gemini"))
+	mustCreateDir(t, filepath.Join(env.HomeDir, ".config", "antigravity"))
 	mustWriteFile(t, filepath.Join(env.HomeDir, ".claude.json"), []byte("{}"), 0o644)
 
 	cfg := sandbox.Config{Filesystem: sandbox.Filesystem{Presets: []string{"!@all", "@agents"}}}
@@ -2819,7 +2821,14 @@ func Test_Sandbox_Presets_EmitExpectedMounts_When_AgentsEnabled(t *testing.T) {
 	cmd, _ := mustCommand(t, &cfg, env, "true")
 	args := bwrapArgsFromCmd(cmd)
 
-	for _, p := range []string{filepath.Join(env.HomeDir, ".codex"), filepath.Join(env.HomeDir, ".claude"), filepath.Join(env.HomeDir, ".claude.json"), filepath.Join(env.HomeDir, ".pi")} {
+	for _, p := range []string{
+		filepath.Join(env.HomeDir, ".codex"),
+		filepath.Join(env.HomeDir, ".claude"),
+		filepath.Join(env.HomeDir, ".claude.json"),
+		filepath.Join(env.HomeDir, ".pi"),
+		filepath.Join(env.HomeDir, ".gemini"),
+		filepath.Join(env.HomeDir, ".config", "antigravity"),
+	} {
 		mustContainSubsequence(t, args, []string{"--bind-try", p, p})
 	}
 }

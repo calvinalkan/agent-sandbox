@@ -372,9 +372,9 @@ Presets are built-in named configurations for filesystem access. Users cannot de
 |--------|-------------|
 | `@base` | Core sandbox: working directory writable, home directory read-only, temp writable, secrets excluded (~/.ssh, ~/.gnupg, ~/.aws), sandbox config protected |
 | `@caches` | Build tool caches writable (~/.cache, ~/.cache/go-build, ~/.bun, ~/go, ~/.npm, ~/.cargo) |
-| `@agents` | AI coding agent configs writable (~/.codex, ~/.claude, ~/.claude.json, ~/.pi) |
-| `@git` | Git hooks and config protected (.git/hooks, .git/config), with automatic worktree support |
-| `@git-strict` | Git metadata protected more aggressively: tags and non-current branch refs are read-only (current branch remains writable); supports worktrees |
+| `@agents` | AI coding agent configs writable (~/.codex, ~/.claude, ~/.claude.json, ~/.pi, ~/.gemini, ~/.config/antigravity) |
+| `@git` | Git hooks and config protected (.git/hooks, .git/config), with automatic subdirectory and linked/bare worktree support |
+| `@git-strict` | Git metadata protected more aggressively: tags and non-current branch refs are read-only (current branch remains writable); supports subdirectories and linked/bare worktrees |
 | `@lint/ts` | TypeScript/JavaScript lint configs protected (biome, eslint, prettier, tsconfig) |
 | `@lint/go` | Go lint configs protected (golangci) |
 | `@lint/python` | Python lint configs protected (ruff, flake8, mypy, pylint, pyproject.toml) |
