@@ -525,6 +525,11 @@ func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]
 				continue
 			}
 
+			cleanedMatch := filepath.Clean(match)
+			if isReservedRuntimePath(cleanedMatch) {
+				return nil, fmt.Errorf("policy mount %d (%s) targets reserved path %q", i, mountKindName(mount.Kind), cleanedMatch)
+			}
+
 			resolved, err := filepath.EvalSymlinks(match)
 			if err != nil {
 				if os.IsNotExist(err) {
