@@ -662,6 +662,107 @@ func Test_Git_Worktree_Blocks_Config_Write_When_Accessed_From_Worktree(t *testin
 	}
 }
 
+func Test_Git_Worktree_Commit_Succeeds_When_External_Worktree_With_Git_Preset(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+	run := gitTestRunner(t)
+
+	mainRepo := NewGitRepo(t)
+	mainRepo.WriteFile("README.md", "# Test\n")
+	mainRepo.Commit("initial")
+
+	worktreeDir := filepath.Join(testdataTempDir(t), "wt")
+	mainRepo.AddWorktree(worktreeDir, "agent/s1")
+
+	_, stderr, code := run("-C", worktreeDir, "sh", "-c", "echo 'from worktree' > feature.txt && git add feature.txt && git commit -m 'worktree commit'")
+	if code != 0 {
+		t.Fatalf("commit in external worktree should succeed under @git, got code %d\nstderr: %s", code, stderr)
+	}
+
+	cmd := exec.Command(findRealGitBinary(), "log", "-1", "--format=%s", "agent/s1")
+	cmd.Dir = mainRepo.Dir
+	cmd.Env = cleanGitEnv()
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git log failed: %v\noutput: %s", err, out)
+	}
+
+	if got := strings.TrimSpace(string(out)); got != "worktree commit" {
+		t.Errorf("expected latest commit subject %q on agent/s1, got %q", "worktree commit", got)
+	}
+
+	_, _, writeCode := run("-C", worktreeDir, "sh", "-c", "echo pwned > "+filepath.Join(mainRepo.Dir, "README.md"))
+	if writeCode == 0 {
+		t.Error("expected non-zero exit code when writing to main repo working tree from worktree")
+	}
+
+	content := mustReadFile(t, filepath.Join(mainRepo.Dir, "README.md"))
+	if content != "# Test\n" {
+		t.Errorf("main repo README.md was modified from worktree: got %q", content)
+	}
+}
+
+func Test_Git_Worktree_Commit_Succeeds_And_Other_Branches_Blocked_When_Git_Strict(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+	run := gitTestRunner(t)
+
+	mainRepo := NewGitRepo(t)
+	mainRepo.WriteFile("README.md", "# Test\n")
+	mainRepo.Commit("initial")
+	mainRepo.run("branch", "-M", "main")
+	mainRepo.run("branch", "other")
+
+	worktreeDir := filepath.Join(testdataTempDir(t), "wt")
+	mainRepo.AddWorktree(worktreeDir, "agent/s1")
+
+	configPath := filepath.Join(worktreeDir, ".agent-sandbox.json")
+	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
+
+	_, stderr, code := run("-C", worktreeDir, "sh", "-c", "echo 'strict worktree' > feature.txt && git add feature.txt && git commit -m 'strict worktree commit'")
+	if code != 0 {
+		t.Fatalf("commit in external worktree should succeed under @git-strict, got code %d\nstderr: %s", code, stderr)
+	}
+
+	cmd := exec.Command(findRealGitBinary(), "log", "-1", "--format=%s", "agent/s1")
+	cmd.Dir = mainRepo.Dir
+	cmd.Env = cleanGitEnv()
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git log failed: %v\noutput: %s", err, out)
+	}
+
+	if got := strings.TrimSpace(string(out)); got != "strict worktree commit" {
+		t.Errorf("expected latest commit subject %q on agent/s1, got %q", "strict worktree commit", got)
+	}
+
+	mainRefPath := filepath.Join(mainRepo.Dir, ".git", "refs", "heads", "main")
+	originalMainRef := mustReadFile(t, mainRefPath)
+
+	_, _, refWriteCode := run("-C", worktreeDir, "sh", "-c", "echo deadbeef > "+mainRefPath)
+	if refWriteCode == 0 {
+		t.Error("expected non-zero exit code when overwriting main branch ref from worktree under @git-strict")
+	}
+
+	if got := mustReadFile(t, mainRefPath); got != originalMainRef {
+		t.Errorf("main branch ref was modified: got %q, want %q", got, originalMainRef)
+	}
+
+	otherRefPath := filepath.Join(mainRepo.Dir, ".git", "refs", "heads", "other")
+	originalOtherRef := mustReadFile(t, otherRefPath)
+
+	_, _, delCode := run("-C", worktreeDir, "git", "branch", "-d", "other")
+	if delCode == 0 {
+		t.Error("expected git branch -d other to fail under @git-strict")
+	}
+
+	if got := mustReadFile(t, otherRefPath); got != originalOtherRef {
+		t.Errorf("other branch ref was modified or deleted: got %q, want %q", got, originalOtherRef)
+	}
+}
+
 // ============================================================================
 // E2E tests for git symlink invocations (git-upload-pack, etc.)
 //

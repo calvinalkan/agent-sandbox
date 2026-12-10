@@ -2939,6 +2939,59 @@ func Test_Sandbox_Presets_Protects_MainRepo_When_Worktree(t *testing.T) {
 	mustContainSubsequence(t, args, []string{"--bind", gitDir, gitDir})
 }
 
+func Test_Sandbox_Presets_Worktree_Allows_Shared_Git_Writes_When_Configured(t *testing.T) {
+	t.Parallel()
+
+	env, _ := newEnvWithHostEnv(t, nil)
+
+	mainRepo := t.TempDir()
+	mainGit := filepath.Join(mainRepo, ".git")
+	gitDir := filepath.Join(mainGit, "worktrees", "wt")
+
+	objectsDir := filepath.Join(mainGit, "objects")
+	headsDir := filepath.Join(mainGit, "refs", "heads")
+	tagsDir := filepath.Join(mainGit, "refs", "tags")
+	logsHeadsDir := filepath.Join(mainGit, "logs", "refs", "heads")
+	hooksDir := filepath.Join(mainGit, "hooks")
+	configPath := filepath.Join(mainGit, "config")
+
+	mustCreateDir(t, objectsDir)
+	mustCreateDir(t, filepath.Join(headsDir, "agent"))
+	mustCreateDir(t, tagsDir)
+	mustCreateDir(t, logsHeadsDir)
+	mustCreateDir(t, hooksDir)
+	mustWriteFile(t, configPath, []byte("[core]\n"), 0o644)
+
+	mainRef := filepath.Join(headsDir, "main")
+	currentRef := filepath.Join(headsDir, "agent", "s1")
+
+	mustWriteFile(t, mainRef, []byte("deadbeef\n"), 0o644)
+	mustWriteFile(t, currentRef, []byte("cafebabe\n"), 0o644)
+
+	mustCreateDir(t, gitDir)
+	mustWriteFile(t, filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/agent/s1\n"), 0o644)
+
+	mustWriteFile(t, filepath.Join(env.WorkDir, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o644)
+
+	cfg := sandbox.Config{Filesystem: sandbox.Filesystem{Presets: []string{"!@all", "@git-strict"}}}
+
+	cmd, _ := mustCommand(t, &cfg, env, "true")
+	args := bwrapArgsFromCmd(cmd)
+
+	mustContainSubsequence(t, args, []string{"--bind", gitDir, gitDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", objectsDir, objectsDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", headsDir, headsDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", logsHeadsDir, logsHeadsDir})
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", hooksDir, hooksDir})
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", configPath, configPath})
+	mustContainSubsequence(t, args, []string{"--ro-bind", mainRef, mainRef})
+	mustContainSubsequence(t, args, []string{"--ro-bind", tagsDir, tagsDir})
+
+	if containsSubsequence(args, []string{"--ro-bind", currentRef, currentRef}) {
+		t.Fatalf("did not expect current worktree branch ref to be mounted ro; args: %v", args)
+	}
+}
+
 func Test_Sandbox_Presets_GitStrict_Protects_Refs_When_Configured(t *testing.T) {
 	t.Parallel()
 

@@ -35,15 +35,22 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 	}
 
 	if mainRepo != "" {
-		// When in a worktree, the worktree's git directory (gitDir) lives inside
-		// the main repo at .git/worktrees/<name>. Git needs write access to this
-		// directory for lock files (index.lock, etc.). Since @base may make the
-		// main repo's parent directory read-only, we must explicitly grant RW
-		// access to the worktree's git directory.
+		mainGit := filepath.Join(mainRepo, ".git")
+
+		// When in a worktree, the worktree's git directory (gitDir) and shared
+		// repository state (objects, refs/heads, logs/refs/heads) live inside
+		// the main repo's .git directory. Since @base may make the main repo's
+		// parent directory read-only, explicitly grant RW access to gitDir and
+		// those shared subdirectories so staging and committing work, while
+		// keeping hooks, config, sibling worktrees, and the main working tree
+		// read-only.
 		mounts = append(mounts,
 			RW(gitDir),
-			ROTry(filepath.Join(mainRepo, ".git", "hooks")),
-			ROTry(filepath.Join(mainRepo, ".git", "config")),
+			RWTry(filepath.Join(mainGit, "objects")),
+			RWTry(filepath.Join(mainGit, "refs", "heads")),
+			RWTry(filepath.Join(mainGit, "logs", "refs", "heads")),
+			ROTry(filepath.Join(mainGit, "hooks")),
+			ROTry(filepath.Join(mainGit, "config")),
 		)
 	}
 
