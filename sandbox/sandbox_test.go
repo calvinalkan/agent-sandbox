@@ -2992,6 +2992,108 @@ func Test_Sandbox_Presets_Worktree_Allows_Shared_Git_Writes_When_Configured(t *t
 	}
 }
 
+func Test_Sandbox_Presets_Protects_Repo_When_WorkDir_Is_Subdirectory(t *testing.T) {
+	t.Parallel()
+
+	env, _ := newEnvWithHostEnv(t, nil)
+
+	repoRoot := env.WorkDir
+	subDir := filepath.Join(repoRoot, "packages", "web")
+	mustCreateDir(t, subDir)
+
+	gitDir := filepath.Join(repoRoot, ".git")
+	hooksDir := filepath.Join(gitDir, "hooks")
+	configPath := filepath.Join(gitDir, "config")
+	headsDir := filepath.Join(gitDir, "refs", "heads")
+	tagsDir := filepath.Join(gitDir, "refs", "tags")
+
+	mustCreateDir(t, hooksDir)
+	mustWriteFile(t, configPath, []byte("[core]\n"), 0o644)
+	mustCreateDir(t, headsDir)
+	mustCreateDir(t, tagsDir)
+	mustWriteFile(t, filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/feat\n"), 0o644)
+
+	mainRef := filepath.Join(headsDir, "main")
+	featRef := filepath.Join(headsDir, "feat")
+
+	mustWriteFile(t, mainRef, []byte("deadbeef\n"), 0o644)
+	mustWriteFile(t, featRef, []byte("cafebabe\n"), 0o644)
+
+	env.WorkDir = subDir
+
+	cfg := sandbox.Config{Filesystem: sandbox.Filesystem{Presets: []string{"!@all", "@git-strict"}}}
+
+	cmd, _ := mustCommand(t, &cfg, env, "true")
+	args := bwrapArgsFromCmd(cmd)
+
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", hooksDir, hooksDir})
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", configPath, configPath})
+	mustContainSubsequence(t, args, []string{"--ro-bind", mainRef, mainRef})
+	mustContainSubsequence(t, args, []string{"--ro-bind", tagsDir, tagsDir})
+
+	if containsSubsequence(args, []string{"--ro-bind", featRef, featRef}) {
+		t.Fatalf("did not expect current branch ref to be mounted ro from subdir; args: %v", args)
+	}
+}
+
+func Test_Sandbox_Presets_Worktree_Works_When_WorkDir_Is_Subdirectory_Of_Bare_Repo_Worktree(t *testing.T) {
+	t.Parallel()
+
+	env, _ := newEnvWithHostEnv(t, nil)
+
+	bareRepo := filepath.Join(t.TempDir(), "app.git")
+	gitDir := filepath.Join(bareRepo, "worktrees", "wt-bare")
+
+	objectsDir := filepath.Join(bareRepo, "objects")
+	headsDir := filepath.Join(bareRepo, "refs", "heads")
+	tagsDir := filepath.Join(bareRepo, "refs", "tags")
+	logsHeadsDir := filepath.Join(bareRepo, "logs", "refs", "heads")
+	hooksDir := filepath.Join(bareRepo, "hooks")
+	configPath := filepath.Join(bareRepo, "config")
+
+	mustCreateDir(t, objectsDir)
+	mustCreateDir(t, headsDir)
+	mustCreateDir(t, tagsDir)
+	mustCreateDir(t, logsHeadsDir)
+	mustCreateDir(t, hooksDir)
+	mustWriteFile(t, configPath, []byte("[core]\n\tbare = true\n"), 0o644)
+
+	mainRef := filepath.Join(headsDir, "main")
+	wtRef := filepath.Join(headsDir, "wt-bare")
+
+	mustWriteFile(t, mainRef, []byte("deadbeef\n"), 0o644)
+	mustWriteFile(t, wtRef, []byte("cafebabe\n"), 0o644)
+
+	mustCreateDir(t, gitDir)
+	mustWriteFile(t, filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/wt-bare\n"), 0o644)
+	mustWriteFile(t, filepath.Join(gitDir, "commondir"), []byte("../..\n"), 0o644)
+
+	wtRoot := env.WorkDir
+	subDir := filepath.Join(wtRoot, "services", "api")
+	mustCreateDir(t, subDir)
+	mustWriteFile(t, filepath.Join(wtRoot, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o644)
+
+	env.WorkDir = subDir
+
+	cfg := sandbox.Config{Filesystem: sandbox.Filesystem{Presets: []string{"!@all", "@git-strict"}}}
+
+	cmd, _ := mustCommand(t, &cfg, env, "true")
+	args := bwrapArgsFromCmd(cmd)
+
+	mustContainSubsequence(t, args, []string{"--bind", gitDir, gitDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", objectsDir, objectsDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", headsDir, headsDir})
+	mustContainSubsequence(t, args, []string{"--bind-try", logsHeadsDir, logsHeadsDir})
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", hooksDir, hooksDir})
+	mustContainSubsequence(t, args, []string{"--ro-bind-try", configPath, configPath})
+	mustContainSubsequence(t, args, []string{"--ro-bind", mainRef, mainRef})
+	mustContainSubsequence(t, args, []string{"--ro-bind", tagsDir, tagsDir})
+
+	if containsSubsequence(args, []string{"--ro-bind", wtRef, wtRef}) {
+		t.Fatalf("did not expect current bare-repo worktree branch ref to be mounted ro; args: %v", args)
+	}
+}
+
 func Test_Sandbox_Presets_GitStrict_Protects_Refs_When_Configured(t *testing.T) {
 	t.Parallel()
 

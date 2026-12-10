@@ -20,7 +20,7 @@ import (
 // When strict is true, it additionally protects refs/heads (except the current
 // branch ref, which remains writable when not in detached HEAD).
 func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
-	gitDir, mainRepo, err := discoverGitDirs(workDir)
+	gitDir, commonGitDir, err := discoverGitDirs(workDir)
 	if err != nil {
 		return nil, err
 	}
@@ -34,23 +34,21 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 		ROTry(filepath.Join(gitDir, "config")),
 	}
 
-	if mainRepo != "" {
-		mainGit := filepath.Join(mainRepo, ".git")
-
-		// When in a worktree, the worktree's git directory (gitDir) and shared
-		// repository state (objects, refs/heads, logs/refs/heads) live inside
-		// the main repo's .git directory. Since @base may make the main repo's
-		// parent directory read-only, explicitly grant RW access to gitDir and
-		// those shared subdirectories so staging and committing work, while
-		// keeping hooks, config, sibling worktrees, and the main working tree
-		// read-only.
+	if commonGitDir != "" {
+		// When in a linked worktree, the worktree's git directory (gitDir) and
+		// shared repository state (objects, refs/heads, logs/refs/heads) live
+		// inside the common git directory (either a main repo's .git or a bare
+		// repository). Since @base may keep the common directory read-only,
+		// explicitly grant RW access to gitDir and those shared subdirectories
+		// so staging and committing work, while keeping hooks, config, sibling
+		// worktrees, and any main working tree read-only.
 		mounts = append(mounts,
 			RW(gitDir),
-			RWTry(filepath.Join(mainGit, "objects")),
-			RWTry(filepath.Join(mainGit, "refs", "heads")),
-			RWTry(filepath.Join(mainGit, "logs", "refs", "heads")),
-			ROTry(filepath.Join(mainGit, "hooks")),
-			ROTry(filepath.Join(mainGit, "config")),
+			RWTry(filepath.Join(commonGitDir, "objects")),
+			RWTry(filepath.Join(commonGitDir, "refs", "heads")),
+			RWTry(filepath.Join(commonGitDir, "logs", "refs", "heads")),
+			ROTry(filepath.Join(commonGitDir, "hooks")),
+			ROTry(filepath.Join(commonGitDir, "config")),
 		)
 	}
 
@@ -63,12 +61,12 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 		return nil, err
 	}
 
-	commonGitDir := gitDir
-	if mainRepo != "" {
-		commonGitDir = filepath.Join(mainRepo, ".git")
+	refsRoot := gitDir
+	if commonGitDir != "" {
+		refsRoot = commonGitDir
 	}
 
-	headsDir := filepath.Join(commonGitDir, "refs", "heads")
+	headsDir := filepath.Join(refsRoot, "refs", "heads")
 
 	headInfo, err := os.Stat(headsDir)
 	if err != nil {
@@ -104,9 +102,9 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 		mounts = append(mounts, RO(refPath))
 	}
 
-	mounts = append(mounts, RO(filepath.Join(commonGitDir, "refs", "tags")))
+	mounts = append(mounts, RO(filepath.Join(refsRoot, "refs", "tags")))
 
-	packedRefsPath := filepath.Join(commonGitDir, "packed-refs")
+	packedRefsPath := filepath.Join(refsRoot, "packed-refs")
 
 	packedInfo, err := os.Stat(packedRefsPath)
 	if err != nil {
@@ -124,23 +122,45 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 	return mounts, nil
 }
 
-// discoverGitDirs discovers the effective git directory for workDir.
+// discoverGitDirs discovers the effective git directory for workDir by walking
+// upward from workDir until a .git directory or file is found.
 //
-// It supports both normal repositories (a .git directory) and worktrees (a .git
-// file containing "gitdir: <path>").
+// It supports normal repositories (a .git directory), linked worktrees of normal
+// repositories, and linked worktrees of bare repositories (via <gitdir>/commondir).
 //
-// When workDir is a worktree, mainRepo may be returned to allow protecting the
-// main repository's hooks/config as well.
+// When workDir is inside a linked worktree, commonGitDir is returned alongside
+// gitDir so shared metadata and hooks/config can be mounted appropriately.
 func discoverGitDirs(workDir string) (string, string, error) {
-	gitPath := filepath.Join(workDir, ".git")
+	dir := filepath.Clean(workDir)
 
-	info, err := os.Lstat(gitPath)
-	if err != nil {
-		if os.IsNotExist(err) {
+	var (
+		repoRoot string
+		gitPath  string
+		info     os.FileInfo
+	)
+
+	for {
+		candidate := filepath.Join(dir, ".git")
+
+		statInfo, err := os.Lstat(candidate)
+		if err == nil {
+			repoRoot = dir
+			gitPath = candidate
+			info = statInfo
+
+			break
+		}
+
+		if !os.IsNotExist(err) {
+			return "", "", fmt.Errorf("stat git path %q: %w", candidate, err)
+		}
+
+		parent := filepath.Dir(dir)
+		if parent == dir {
 			return "", "", nil
 		}
 
-		return "", "", fmt.Errorf("stat git path %q: %w", gitPath, err)
+		dir = parent
 	}
 
 	if info.IsDir() {
@@ -171,7 +191,7 @@ func discoverGitDirs(workDir string) (string, string, error) {
 	}
 
 	if !filepath.IsAbs(gitDirPath) {
-		gitDirPath = filepath.Join(workDir, gitDirPath)
+		gitDirPath = filepath.Join(repoRoot, gitDirPath)
 	}
 
 	gitDirPath = filepath.Clean(gitDirPath)
@@ -188,15 +208,62 @@ func discoverGitDirs(workDir string) (string, string, error) {
 		return "", "", fmt.Errorf("gitdir %q is not a directory", gitDirPath)
 	}
 
-	const worktreesMarker = "/.git/worktrees/"
-
-	var mainRepo string
-	if idx := strings.Index(gitDirPath, worktreesMarker); idx > 0 {
-		// Derive main repo path from ".../<main>/.git/worktrees/<name>".
-		mainRepo = gitDirPath[:idx]
+	commonGitDir, err := resolveCommonGitDir(gitDirPath)
+	if err != nil {
+		return "", "", err
 	}
 
-	return gitDirPath, mainRepo, nil
+	return gitDirPath, commonGitDir, nil
+}
+
+// resolveCommonGitDir locates the shared common git directory for a linked
+// worktree gitdir. It prefers Git's standard <gitdir>/commondir file (which
+// works for both normal and bare repositories) and falls back to the
+// "/.git/worktrees/" layout for minimal test fixtures without commondir.
+func resolveCommonGitDir(gitDirPath string) (string, error) {
+	commonDirFile := filepath.Join(gitDirPath, "commondir")
+
+	data, err := os.ReadFile(commonDirFile)
+	if err == nil {
+		raw := strings.TrimSpace(string(data))
+		if raw == "" {
+			return "", fmt.Errorf("git commondir file %q is empty", commonDirFile)
+		}
+
+		common := raw
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(gitDirPath, common)
+		}
+
+		common = filepath.Clean(common)
+
+		info, statErr := os.Stat(common)
+		if statErr != nil {
+			return "", fmt.Errorf("git commondir %q not found: %w", common, statErr)
+		}
+
+		if !info.IsDir() {
+			return "", fmt.Errorf("git commondir %q is not a directory", common)
+		}
+
+		if common == gitDirPath {
+			return "", nil
+		}
+
+		return common, nil
+	}
+
+	if !os.IsNotExist(err) {
+		return "", fmt.Errorf("read git commondir %q: %w", commonDirFile, err)
+	}
+
+	const worktreesMarker = "/.git/worktrees/"
+
+	if idx := strings.Index(gitDirPath, worktreesMarker); idx > 0 {
+		return filepath.Join(gitDirPath[:idx], ".git"), nil
+	}
+
+	return "", nil
 }
 
 // gitHeadState reads .git/HEAD and determines whether the repo is detached.

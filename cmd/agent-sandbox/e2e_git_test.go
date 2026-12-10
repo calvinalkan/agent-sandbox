@@ -763,6 +763,43 @@ func Test_Git_Worktree_Commit_Succeeds_And_Other_Branches_Blocked_When_Git_Stric
 	}
 }
 
+func Test_Git_Worktree_Commit_Succeeds_When_Started_From_Subdirectory(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+	run := gitTestRunner(t)
+
+	mainRepo := NewGitRepo(t)
+	mainRepo.WriteFile("packages/web/index.ts", "export const v = 1;\n")
+	mainRepo.Commit("initial")
+
+	worktreeParent := t.TempDir()
+	worktreeDir := filepath.Join(worktreeParent, "feat-subdir")
+
+	mainRepo.run("worktree", "add", "-b", "feat-subdir", worktreeDir)
+
+	subDir := filepath.Join(worktreeDir, "packages", "web")
+	mustWriteFile(t, filepath.Join(subDir, "feature.ts"), "export const v = 2;\n")
+
+	_, addErr, addCode := run("-C", subDir, "git", "add", "feature.ts")
+	if addCode != 0 {
+		t.Fatalf("git add from worktree subdir failed (code %d):\n%s", addCode, addErr)
+	}
+
+	_, commitErr, commitCode := run("-C", subDir, "git", "commit", "-m", "Add feature from subdir")
+	if commitCode != 0 {
+		t.Fatalf("git commit from worktree subdir failed (code %d):\n%s", commitCode, commitErr)
+	}
+
+	mainHook := filepath.Join(mainRepo.Dir, ".git", "hooks", "pre-commit")
+	mustMkdir(t, filepath.Dir(mainHook))
+	mustWriteFile(t, mainHook, "#!/bin/sh\nexit 0\n")
+
+	_, _, hookCode := run("-C", subDir, "sh", "-c", "echo pwned > "+mainHook)
+	if hookCode == 0 {
+		t.Error("expected main repo hook to stay read-only when running from worktree subdir")
+	}
+}
+
 // ============================================================================
 // E2E tests for git symlink invocations (git-upload-pack, etc.)
 //
