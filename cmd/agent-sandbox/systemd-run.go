@@ -72,12 +72,16 @@ func runViaSystemdScopeIfNeeded(
 		return 0, false, err
 	}
 
+	// Long-lived agents supervise short-lived tool processes. Let the cgroup OOM
+	// killer terminate the selected memory offender while leaving the agent and
+	// its transport alive to report that failure. `OOMPolicy=kill` would instead
+	// turn one runaway tool into a full agent-session disconnect.
 	systemdArgs := []string{
 		"--user",
 		"--scope",
 		"--quiet",
 		"--collect",
-		"--property=OOMPolicy=kill",
+		"--property=OOMPolicy=continue",
 	}
 
 	if limits.Memory != "" {

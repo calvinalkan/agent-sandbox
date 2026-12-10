@@ -245,7 +245,7 @@ systemd user scope / cgroup
             └── child processes
 ```
 
-The cgroup limit applies recursively to the whole tree inside the systemd scope: `agent-sandbox`, `bwrap`, the requested command, and any descendants. If the scope exceeds its memory/swap limits, kernel/systemd OOM handling kills the limited scope rather than allowing the host to become unresponsive.
+The cgroup limit applies recursively to the whole tree inside the systemd scope: `agent-sandbox`, `bwrap`, the requested command, and any descendants. If the scope exceeds its memory/swap limits, `OOMPolicy=continue` lets the kernel kill the selected memory offender while leaving the remaining scope alive. This allows a long-lived agent to report that a tool failed instead of losing its transport; if memory pressure remains above the limit, the kernel may select additional victims.
 
 **Loop-prevention marker:**
 

@@ -330,7 +330,7 @@ exit 97
 	AssertContains(t, systemdArgs, "--property=MemorySwapMax=0")
 	AssertContains(t, systemdArgs, "--property=TasksMax=123")
 	AssertContains(t, systemdArgs, "--property=CPUQuota=150%")
-	AssertContains(t, systemdArgs, "--property=OOMPolicy=kill")
+	AssertContains(t, systemdArgs, "--property=OOMPolicy=continue")
 
 	// Verify the re-entry marker and original argv payload were passed only to the
 	// systemd-run child. The bash script above separately checks they were scrubbed
