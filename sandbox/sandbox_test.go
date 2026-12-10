@@ -19,9 +19,10 @@ import (
 
 const (
 	firstExtraFileFD     = 3
-	testLauncherPath     = "/bin/true"
 	testRuntimeMountPath = "/run/agent-sandbox"
 )
+
+var testLauncherPath = resolveTestLauncherPath()
 
 func Test_Sandbox_CommandWrappers_BuildMounts_When_Configured(t *testing.T) {
 	t.Parallel()
@@ -42,7 +43,7 @@ func Test_Sandbox_CommandWrappers_BuildMounts_When_Configured(t *testing.T) {
 		}
 
 		// ELF launcher is mounted at target path, deny script at runtime path
-		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 		mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 	})
 
@@ -82,7 +83,7 @@ func Test_Sandbox_CommandWrappers_BuildMounts_When_Configured(t *testing.T) {
 		mustContainSubsequence(t, cmd.Args, []string{"--dir", "/run/agent-sandbox/wrappers"})
 		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", npmPath, "/run/agent-sandbox/bin/npm"})
 		mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/npm"})
-		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", npmPath})
+		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, npmPath})
 	})
 
 	t.Run("Avoids_Deadlock_When_WrapperScript_Large", func(t *testing.T) {
@@ -114,7 +115,7 @@ func Test_Sandbox_CommandWrappers_BuildMounts_When_Configured(t *testing.T) {
 				Wrappers: map[string]sandbox.Wrapper{
 					"npm": sandbox.Wrap(wrapperHost),
 				},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -262,8 +263,8 @@ func Test_Sandbox_CommandWrappers_Wraps_All_Commands_When_Multiple_Deny_Rules_Co
 	}
 
 	// Launcher mounted at target paths, wrappers at runtime paths
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", curlPath})
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, curlPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/curl"})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD + 1), "/run/agent-sandbox/wrappers/rm"})
 }
@@ -319,8 +320,8 @@ func Test_Sandbox_CommandWrappers_Mounts_All_Wrappers_When_Deny_And_Script_Rules
 	mustContainSubsequence(t, cmd.Args, []string{"--dir", "/run/agent-sandbox/bin"})
 	mustContainSubsequence(t, cmd.Args, []string{"--dir", "/run/agent-sandbox/wrappers"})
 	// Launcher at targets, real binary + wrappers at runtime paths
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", npmPath})
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, npmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", npmPath, "/run/agent-sandbox/bin/npm"})
 	// Block commands are processed first, then wrappers (both sorted alphabetically)
 	// So rm (blocked) is at FD 3, npm (wrapped) is at FD 4
@@ -375,8 +376,8 @@ func Test_Sandbox_CommandWrappers_Wraps_All_Path_Hits_When_Deny_Rule_Configured(
 	}
 
 	// Launcher at both target paths, single wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rm1})
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rm2})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rm1})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rm2})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 }
 
@@ -420,7 +421,7 @@ func Test_Sandbox_CommandWrappers_Dedupes_Path_Entries_When_Path_Has_Duplicates(
 	}
 
 	// Launcher at target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 }
 
@@ -470,7 +471,7 @@ func Test_Sandbox_CommandWrappers_Dedupes_Targets_When_Path_Uses_Symlink(t *test
 	}
 
 	// Launcher at real target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", realPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, realPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/mybin"})
 
 	if slices.Contains(cmd.Args, link) {
@@ -529,7 +530,7 @@ func Test_Sandbox_CommandWrappers_Dedupes_Targets_When_Path_Uses_Duplicate_Symli
 	}
 
 	// Launcher at real target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", realPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, realPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/mybin"})
 
 	if slices.Contains(cmd.Args, link1) || slices.Contains(cmd.Args, link2) {
@@ -584,7 +585,7 @@ func Test_Sandbox_CommandWrappers_Resolves_Targets_When_Path_Uses_Chained_Symlin
 	}
 
 	// Launcher at real target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", realPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, realPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/mybin"})
 
 	if slices.Contains(cmd.Args, intermediate) || slices.Contains(cmd.Args, finalLink) {
@@ -635,7 +636,7 @@ func Test_Sandbox_CommandWrappers_Resolves_Targets_When_Path_Uses_Relative_Symli
 	}
 
 	// Launcher at real target, wrappers at runtime path for both names
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", realPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, realPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/mybin"})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD + 1), "/run/agent-sandbox/wrappers/realbin"})
 
@@ -696,7 +697,7 @@ func Test_Sandbox_CommandWrappers_Uses_Resolved_Real_Binary_When_Script_Target_S
 	}
 
 	// Launcher at target, real binary at runtime bin path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", realPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, realPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", realPath, "/run/agent-sandbox/bin/mybin"})
 
 	if slices.Contains(cmd.Args, link) {
@@ -790,7 +791,7 @@ func Test_Sandbox_CommandWrappers_Ignores_NonExecutable_When_Executable_Present(
 	}
 
 	// Launcher at target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", execPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, execPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 
 	if slices.Contains(cmd.Args, nonexecPath) {
@@ -843,7 +844,7 @@ func Test_Sandbox_CommandWrappers_Ignores_Directory_When_Executable_Present(t *t
 	}
 
 	// Launcher at target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", execPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, execPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 
 	if slices.Contains(cmd.Args, filepath.Join(dirPath, "rm")) {
@@ -891,7 +892,7 @@ func Test_Sandbox_CommandWrappers_Ignores_Empty_Path_Entries_When_Path_Has_Execu
 	}
 
 	// Launcher at target, wrapper at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/rm"})
 }
 
@@ -946,8 +947,8 @@ func Test_Sandbox_CommandWrappers_Wraps_All_Targets_When_Path_Has_Mixed_Symlinks
 	}
 
 	// Launcher at both target paths, wrappers for both names
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", primary})
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", alternateTarget})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, primary})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, alternateTarget})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/mybin"})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD + 1), "/run/agent-sandbox/wrappers/realbin"})
 
@@ -1007,9 +1008,9 @@ func Test_Sandbox_CommandWrappers_Preserves_Path_Order_When_Multiple_Targets(t *
 	}
 
 	// Launcher mounts at all targets in PATH order
-	idx1 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", "/bin/true", path1})
-	idx2 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", "/bin/true", path2})
-	idx3 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", "/bin/true", path3})
+	idx1 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", testLauncherPath, path1})
+	idx2 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", testLauncherPath, path2})
+	idx3 := indexOfSubsequence(cmd.Args, []string{"--ro-bind", testLauncherPath, path3})
 
 	if idx1 == -1 || idx2 == -1 || idx3 == -1 {
 		t.Fatalf("expected args to contain launcher mounts; args: %v", cmd.Args)
@@ -1113,7 +1114,7 @@ func Test_Sandbox_CommandWrappers_Mounts_Wrapper_And_Real_Binary_When_Script_Pat
 	mustContainSubsequence(t, cmd.Args, []string{"--dir", "/run/agent-sandbox/bin"})
 	mustContainSubsequence(t, cmd.Args, []string{"--dir", "/run/agent-sandbox/wrappers"})
 	// Launcher at target, real binary + wrapper at runtime paths
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", npmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, npmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", npmPath, "/run/agent-sandbox/bin/npm"})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/npm"})
 }
@@ -1130,7 +1131,7 @@ func Test_Sandbox_CommandWrappers_Returns_Error_When_Path_Missing_Or_Empty(t *te
 		Commands: sandbox.Commands{
 			Block: []string{"rm"},
 			// Set explicitly since we expect construction to fail.
-			Launcher:  "/bin/true",
+			Launcher:  testLauncherPath,
 			MountPath: "/run/agent-sandbox",
 		},
 	}
@@ -1194,7 +1195,7 @@ func Test_Sandbox_ExcludeRules_MaskPaths_When_Configured(t *testing.T) {
 		}
 
 		// Launcher at target, exclude + wrapper via ro-bind-data
-		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", rmPath})
+		mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, rmPath})
 		mustContainSubsequence(t, cmd.Args, []string{"--perms", "0000", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), secretPath})
 		mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD + 1), "/run/agent-sandbox/wrappers/rm"})
 	})
@@ -1868,7 +1869,7 @@ func Test_Sandbox_CommandWrappers_Always_Expose_RealBinary_When_Wrapped(t *testi
 	}
 
 	// Launcher at target, real binary always exposed at runtime path
-	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", "/bin/true", npmPath})
+	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", testLauncherPath, npmPath})
 	mustContainSubsequence(t, cmd.Args, []string{"--perms", "0555", "--ro-bind-data", strconv.Itoa(firstExtraFileFD), "/run/agent-sandbox/wrappers/npm"})
 	mustContainSubsequence(t, cmd.Args, []string{"--ro-bind", npmPath, "/run/agent-sandbox/bin/npm"})
 }
@@ -1978,7 +1979,7 @@ func Test_Sandbox_NewWithEnvironment_Returns_Error_When_Command_Invalid(t *testi
 			Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 			Commands: sandbox.Commands{
 				Block:    []string{""},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -2004,7 +2005,7 @@ func Test_Sandbox_NewWithEnvironment_Returns_Error_When_Command_Invalid(t *testi
 			Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 			Commands: sandbox.Commands{
 				Block:    []string{"git/evil"},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -2030,7 +2031,7 @@ func Test_Sandbox_NewWithEnvironment_Returns_Error_When_Command_Invalid(t *testi
 			Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 			Commands: sandbox.Commands{
 				Wrappers: map[string]sandbox.Wrapper{"": sandbox.Wrap("script.sh")},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -2056,7 +2057,7 @@ func Test_Sandbox_NewWithEnvironment_Returns_Error_When_Command_Invalid(t *testi
 			Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 			Commands: sandbox.Commands{
 				Wrappers: map[string]sandbox.Wrapper{"git/evil": sandbox.Wrap("script.sh")},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -2082,7 +2083,7 @@ func Test_Sandbox_NewWithEnvironment_Returns_Error_When_Command_Invalid(t *testi
 			Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 			Commands: sandbox.Commands{
 				Wrappers: map[string]sandbox.Wrapper{"git": {}},
-				Launcher: "/bin/true",
+				Launcher: testLauncherPath,
 			},
 		}
 
@@ -3464,7 +3465,7 @@ func mustNewSandboxWithPathCommands(t *testing.T, workDir, homeDir, binDir strin
 		Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 		Commands: sandbox.Commands{
 			Wrappers:  commands,
-			Launcher:  "/bin/true",
+			Launcher:  testLauncherPath,
 			MountPath: "/run/agent-sandbox",
 		},
 	}
@@ -3547,7 +3548,7 @@ func newTestEnv(t *testing.T, cfg testEnvConfig) testEnv {
 		config.Commands = sandbox.Commands{
 			Block:     cfg.Block,
 			Wrappers:  cfg.Wrappers,
-			Launcher:  "/bin/true",
+			Launcher:  testLauncherPath,
 			MountPath: "/run/agent-sandbox",
 		}
 	}
@@ -3787,4 +3788,18 @@ func countOccurrences(args []string, target string) int {
 	}
 
 	return count
+}
+
+func resolveTestLauncherPath() string {
+	p, err := exec.LookPath("true")
+	if err != nil {
+		return "/bin/true"
+	}
+
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return p
+	}
+
+	return resolved
 }

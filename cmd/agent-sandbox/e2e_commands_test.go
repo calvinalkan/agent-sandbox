@@ -11,38 +11,6 @@ import (
 	"testing"
 )
 
-func runBinaryAtPathWithEnv(t *testing.T, binary string, env map[string]string, args ...string) (string, string, int) {
-	t.Helper()
-
-	var outBuf, errBuf bytes.Buffer
-
-	cmd := exec.Command(binary, args...)
-	cmd.Stdout = &outBuf
-	cmd.Stderr = &errBuf
-
-	if env != nil {
-		for k, v := range env {
-			cmd.Env = append(cmd.Env, k+"="+v)
-		}
-
-		if _, ok := env["PATH"]; !ok {
-			cmd.Env = append(cmd.Env, "PATH="+os.Getenv("PATH"))
-		}
-	}
-
-	err := cmd.Run()
-	code := 0
-
-	exitErr := &exec.ExitError{}
-	if errors.As(err, &exitErr) {
-		code = exitErr.ExitCode()
-	} else if err != nil {
-		t.Fatalf("failed to run binary %q: %v", binary, err)
-	}
-
-	return outBuf.String(), errBuf.String(), code
-}
-
 // ============================================================================
 // E2E tests for command wrappers (--cmd flag and presets)
 //
@@ -667,4 +635,36 @@ func Test_Wrapper_Blocks_Command_When_Invoked_By_Symlink_Target_Name(t *testing.
 	if !strings.Contains(stderr, "blocked") {
 		t.Errorf("expected blocked message for target name, got: %s", stderr)
 	}
+}
+
+func runBinaryAtPathWithEnv(t *testing.T, binary string, env map[string]string, args ...string) (string, string, int) {
+	t.Helper()
+
+	var outBuf, errBuf bytes.Buffer
+
+	cmd := exec.Command(binary, args...)
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+
+	if env != nil {
+		for k, v := range env {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+
+		if _, ok := env["PATH"]; !ok {
+			cmd.Env = append(cmd.Env, "PATH="+os.Getenv("PATH"))
+		}
+	}
+
+	err := cmd.Run()
+	code := 0
+
+	exitErr := &exec.ExitError{}
+	if errors.As(err, &exitErr) {
+		code = exitErr.ExitCode()
+	} else if err != nil {
+		t.Fatalf("failed to run binary %q: %v", binary, err)
+	}
+
+	return outBuf.String(), errBuf.String(), code
 }

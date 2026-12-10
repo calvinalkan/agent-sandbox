@@ -13,19 +13,6 @@ import (
 // openKVM opens /dev/kvm read-write inside the sandbox, as QEMU does.
 const openKVM = ": <> /dev/kvm"
 
-// requireHostKVM skips the test unless the current user can open /dev/kvm on
-// the host; without that, no sandbox setting can grant access.
-func requireHostKVM(t *testing.T) {
-	t.Helper()
-
-	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-	if err != nil {
-		t.Skipf("/dev/kvm not usable on host: %v", err)
-	}
-
-	_ = f.Close()
-}
-
 func Test_Sandbox_Hides_Device_When_Not_Requested(t *testing.T) {
 	t.Parallel()
 	requireHostKVM(t)
@@ -101,4 +88,17 @@ func Test_Sandbox_Rejects_Device_When_Path_Is_Outside_Dev(t *testing.T) {
 	if !strings.Contains(stderr, "under /dev/") {
 		t.Errorf("expected error about /dev, got: %s", stderr)
 	}
+}
+
+// requireHostKVM skips the test unless the current user can open /dev/kvm on
+// the host; without that, no sandbox setting can grant access.
+func requireHostKVM(t *testing.T) {
+	t.Helper()
+
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		t.Skipf("/dev/kvm not usable on host: %v", err)
+	}
+
+	_ = f.Close()
 }

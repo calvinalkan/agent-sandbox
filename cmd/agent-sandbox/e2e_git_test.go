@@ -8,20 +8,6 @@ import (
 	"testing"
 )
 
-func gitTestRunner(t *testing.T) func(args ...string) (string, string, int) {
-	t.Helper()
-
-	env := map[string]string{
-		"HOME":   t.TempDir(),
-		"PATH":   systemPath(),
-		"TMPDIR": t.TempDir(),
-	}
-
-	return func(args ...string) (string, string, int) {
-		return RunBinaryWithEnv(t, env, args...)
-	}
-}
-
 // ============================================================================
 // E2E tests for @git preset - protects .git/hooks and .git/config
 //
@@ -974,5 +960,19 @@ func requireGitAliasToGit(t *testing.T, alias string) {
 
 	if gitReal != aliasReal {
 		t.Skipf("%s does not resolve to git binary", alias)
+	}
+}
+
+func gitTestRunner(t *testing.T) func(args ...string) (string, string, int) {
+	t.Helper()
+
+	env := map[string]string{
+		"HOME":   t.TempDir(),
+		"PATH":   systemPath(),
+		"TMPDIR": t.TempDir(),
+	}
+
+	return func(args ...string) (string, string, int) {
+		return RunBinaryWithEnv(t, env, args...)
 	}
 }

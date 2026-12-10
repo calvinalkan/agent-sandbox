@@ -39,7 +39,7 @@ func Test_SandboxE2E_Runs_Wrapper_And_RealBinary_When_ScriptWrapper_Configured(t
 		Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 		Commands: sandbox.Commands{
 			Wrappers: map[string]sandbox.Wrapper{"tool": sandbox.Wrap("tool-wrapper.sh")},
-			Launcher: "/bin/true",
+			Launcher: testLauncherPath,
 		},
 	}
 	s := mustNewSandbox(t, &cfg, env)
@@ -64,7 +64,7 @@ func Test_SandboxE2E_Runs_Wrapper_When_ScriptCommandData_Configured(t *testing.T
 		Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 		Commands: sandbox.Commands{
 			Wrappers: map[string]sandbox.Wrapper{"tool": {InlineScript: toolWrapperScript}},
-			Launcher: "/bin/true",
+			Launcher: testLauncherPath,
 		},
 	}
 	s := mustNewSandbox(t, &cfg, env)
@@ -263,7 +263,7 @@ func Test_SandboxE2E_Wraps_Command_When_Target_Is_Symlink(t *testing.T) {
 		Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}},
 		Commands: sandbox.Commands{
 			Wrappers: map[string]sandbox.Wrapper{"tool": sandbox.Wrap("tool-wrapper.sh")},
-			Launcher: "/bin/true",
+			Launcher: testLauncherPath,
 		},
 	}
 	s := mustNewSandbox(t, &cfg, env)
