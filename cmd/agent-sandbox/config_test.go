@@ -312,6 +312,78 @@ func Test_LoadConfig_Preserves_Global_Filesystem_When_Project_Is_Empty(t *testin
 }
 
 // =============================================================================
+// Devices
+// =============================================================================
+
+func Test_LoadConfig_Concatenates_Devices_When_Global_And_Project_Set_Them(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		globalFiles: map[string]string{
+			"agent-sandbox/config.json": `{"filesystem": {"devices": ["/dev/null"]}}`,
+		},
+		files: map[string]string{
+			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/zero"]}}`,
+		},
+		want: Config{
+			Network:    boolPtr(true),
+			Docker:     boolPtr(false),
+			Filesystem: FilesystemConfig{Devices: []string{"/dev/null", "/dev/zero"}},
+			Commands:   defaultCommands(),
+		},
+	}).run(t)
+}
+
+func Test_LoadConfig_Accepts_Device_When_Path_Is_Missing(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/agent-sandbox-missing"]}}`,
+		},
+		want: Config{
+			Network:    boolPtr(true),
+			Docker:     boolPtr(false),
+			Filesystem: FilesystemConfig{Devices: []string{"/dev/agent-sandbox-missing"}},
+			Commands:   defaultCommands(),
+		},
+	}).run(t)
+}
+
+func Test_LoadConfig_Returns_Error_When_Device_Is_Relative(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.json": `{"filesystem": {"devices": ["dev/kvm"]}}`,
+		},
+		wantErr: "must be an absolute path under /dev/",
+	}).run(t)
+}
+
+func Test_LoadConfig_Returns_Error_When_Device_Is_Outside_Dev(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/../tmp"]}}`,
+		},
+		wantErr: "must be an absolute path under /dev/",
+	}).run(t)
+}
+
+func Test_LoadConfig_Returns_Error_When_Device_Is_A_Directory(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/pts"]}}`,
+		},
+		wantErr: "not a device node",
+	}).run(t)
+}
+
+// =============================================================================
 // Commands
 // =============================================================================
 

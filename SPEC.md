@@ -42,6 +42,7 @@ Flag parsing stops at the first non-flag argument (the command).
 | `--ro PATH` | | | Add read-only path (repeatable) |
 | `--rw PATH` | | | Add read-write path (repeatable) |
 | `--exclude PATH` | | | Add excluded/hidden path (repeatable) |
+| `--device PATH` | | | Expose a device node under `/dev`, e.g. `/dev/kvm` (repeatable) |
 | `--cmd KEY=VALUE` | | | Command wrapper override (repeatable) |
 
 Boolean flags use `--flag` for true, `--flag=false` or `--flag=0` for false.
@@ -292,6 +293,24 @@ Three access levels for paths:
 - Invalid glob patterns are errors.
 - The Go API provides strict policy mounts (`RO`, `RW`, `Exclude`) plus `ROTry`, `RWTry`, and `ExcludeTry`.
 - `ExcludeFile` and `ExcludeDir` force a specific file/dir mask even when missing (no glob patterns).
+
+### Devices
+
+The sandbox's `/dev` holds only the basic nodes (`null`, `zero`, `random`, `tty`, …). `filesystem.devices` and `--device` expose further device nodes, e.g. `/dev/kvm` for running VMs:
+
+```jsonc
+{
+  "filesystem": {
+    "devices": ["/dev/kvm"]
+  }
+}
+```
+
+- `rw` is not enough: read-write paths are mounted `nodev`, so a device listed there is visible but cannot be opened. Devices are mounted with device access (bwrap `--dev-bind`).
+- Each entry must be an absolute path under `/dev/` naming a character or block device. Directories are refused, so device access cannot extend to every node below a path.
+- Missing devices are skipped, like missing `ro`/`rw` paths.
+- Config layers and `--device` flags are concatenated, like `ro`/`rw`/`exclude`.
+- The host user must already be able to open the device; the sandbox grants no access the user lacks.
 
 ---
 

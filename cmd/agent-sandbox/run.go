@@ -109,6 +109,7 @@ func Run(stdin io.Reader, stdout, stderr io.Writer, args []string, env map[strin
 	flags.StringArray("ro", nil, "Add read-only path")
 	flags.StringArray("rw", nil, "Add read-write path")
 	flags.StringArray("exclude", nil, "Add excluded path")
+	flags.StringArray("device", nil, "Expose a device node under /dev")
 	flags.StringArray("cmd", nil, "Command wrapper override (KEY=VALUE, repeatable)")
 
 	err = flags.Parse(args[1:])
@@ -310,6 +311,7 @@ Flags:
       --ro <path>        Add read-only path (repeatable)
       --rw <path>        Add read-write path (repeatable)
       --exclude <path>   Exclude path from sandbox (repeatable)
+      --device <path>    Expose a device node under /dev, e.g. /dev/kvm (repeatable)
       --cmd <key=value>  Command wrapper override (repeatable)
 
 Examples:
@@ -318,6 +320,7 @@ Examples:
   agent-sandbox --memory 12G --swap 1G --tasks 256 pi
   agent-sandbox --memory 8G --swap 0 --cpu 300% claude
   agent-sandbox --ro /data --rw /tmp/out my-script.sh
+  agent-sandbox --device /dev/kvm make vm
   agent-sandbox --check`
 
 func printUsage(output io.Writer) {

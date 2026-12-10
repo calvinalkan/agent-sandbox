@@ -50,6 +50,10 @@ type FilesystemConfig struct {
 	Ro      []string `json:"ro,omitempty"`
 	Rw      []string `json:"rw,omitempty"`
 	Exclude []string `json:"exclude,omitempty"`
+	// Devices are device nodes under /dev exposed with device access (bwrap
+	// --dev-bind). An rw bind is mounted nodev, so a device listed there is
+	// visible but cannot be opened.
+	Devices []string `json:"devices,omitempty"`
 }
 
 // systemdScopeLimitsConfig holds optional recursive process-tree limits.
@@ -255,6 +259,11 @@ func LoadConfig(input LoadConfigInput) (Config, error) {
 		return Config{}, err
 	}
 
+	err = validateDevices(cfg.Filesystem.Devices)
+	if err != nil {
+		return Config{}, err
+	}
+
 	return cfg, nil
 }
 
@@ -303,7 +312,7 @@ func applyCLIFlags(cfg *Config, flags *pflag.FlagSet) error {
 	}
 
 	// Extract and store CLI filesystem paths for source tracking
-	var ro, rw, exclude []string
+	var ro, rw, exclude, devices []string
 	if flags.Changed("ro") {
 		ro, _ = flags.GetStringArray("ro")
 	}
@@ -316,10 +325,15 @@ func applyCLIFlags(cfg *Config, flags *pflag.FlagSet) error {
 		exclude, _ = flags.GetStringArray("exclude")
 	}
 
-	cfg.CLIFilesystem = FilesystemConfig{Ro: ro, Rw: rw, Exclude: exclude}
+	if flags.Changed("device") {
+		devices, _ = flags.GetStringArray("device")
+	}
+
+	cfg.CLIFilesystem = FilesystemConfig{Ro: ro, Rw: rw, Exclude: exclude, Devices: devices}
 	cfg.Filesystem.Ro = append(cfg.Filesystem.Ro, ro...)
 	cfg.Filesystem.Rw = append(cfg.Filesystem.Rw, rw...)
 	cfg.Filesystem.Exclude = append(cfg.Filesystem.Exclude, exclude...)
+	cfg.Filesystem.Devices = append(cfg.Filesystem.Devices, devices...)
 
 	if flags.Changed("cmd") {
 		cmdVals, _ := flags.GetStringArray("cmd")
@@ -378,6 +392,33 @@ func parseCmdFlag(commands map[string]CommandRule, value string) error {
 		}
 
 		commands[key] = rule
+	}
+
+	return nil
+}
+
+// validateDevices checks that every device entry names a device node under
+// /dev. Device access must not become a way to mount a directory with device
+// access: a directory would bring every device node below it. A missing path
+// is accepted and skipped at mount time, as missing ro/rw paths are.
+func validateDevices(paths []string) error {
+	for _, p := range paths {
+		if !filepath.IsAbs(p) || !strings.HasPrefix(filepath.Clean(p), "/dev/") {
+			return fmt.Errorf("device %q: must be an absolute path under /dev/", p)
+		}
+
+		info, err := os.Stat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+
+		if err != nil {
+			return fmt.Errorf("device %q: %w", p, err)
+		}
+
+		if info.Mode()&os.ModeDevice == 0 {
+			return fmt.Errorf("device %q: not a device node", p)
+		}
 	}
 
 	return nil
@@ -532,6 +573,7 @@ func mergeConfigs(base, override *Config) Config {
 	result.Filesystem.Ro = append(result.Filesystem.Ro, override.Filesystem.Ro...)
 	result.Filesystem.Rw = append(result.Filesystem.Rw, override.Filesystem.Rw...)
 	result.Filesystem.Exclude = append(result.Filesystem.Exclude, override.Filesystem.Exclude...)
+	result.Filesystem.Devices = append(result.Filesystem.Devices, override.Filesystem.Devices...)
 
 	// Merge commands map (later values override earlier for same key)
 	if len(override.Commands) > 0 {

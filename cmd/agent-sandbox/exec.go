@@ -366,7 +366,7 @@ func effectivePresetsForCLI(presets []string) []string {
 }
 
 func mountsFromConfig(fs *FilesystemConfig) []sandbox.Mount {
-	out := make([]sandbox.Mount, 0, len(fs.Ro)+len(fs.Rw)+len(fs.Exclude))
+	out := make([]sandbox.Mount, 0, len(fs.Ro)+len(fs.Rw)+len(fs.Exclude)+len(fs.Devices))
 
 	// CLI config and flags historically tolerated missing paths. Keep that behavior
 	// by using the *Try variants, and rely on explicit strict mounts in presets.
@@ -385,6 +385,13 @@ func mountsFromConfig(fs *FilesystemConfig) []sandbox.Mount {
 
 	for _, p := range fs.Exclude {
 		out = append(out, sandbox.ExcludeTry(p))
+	}
+
+	// Devices need --dev-bind: an rw bind is mounted nodev, so the device node
+	// would be visible but could not be opened. LoadConfig has already checked
+	// that each path is a device node under /dev.
+	for _, p := range fs.Devices {
+		out = append(out, sandbox.DevBindTry(p, p))
 	}
 
 	return out

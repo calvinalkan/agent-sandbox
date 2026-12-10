@@ -122,6 +122,10 @@ func (d *DebugLogger) Config(cfg *Config, flags FlagChecker) {
 		d.Logf("filesystem.presets: %v", cfg.Filesystem.Presets)
 	}
 
+	if len(cfg.Filesystem.Devices) > 0 {
+		d.Logf("filesystem.devices: %v", cfg.Filesystem.Devices)
+	}
+
 	if len(cfg.Commands) > 0 {
 		d.Logf("commands:")
 
