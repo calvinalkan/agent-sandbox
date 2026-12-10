@@ -293,26 +293,48 @@ func Run(stdin io.Reader, stdout, stderr io.Writer, args []string, env map[strin
 const usageHelp = `agent-sandbox - filesystem sandbox for agentic coding workflows
 
 Usage: agent-sandbox [flags] <command> [args]
+  Flags must precede <command>; everything after <command> passes through unchanged.
 
 Flags:
   -h, --help             Show help
   -v, --version          Show version and exit
-      --check            Check if running inside sandbox and exit
+      --check            Check if inside sandbox (exit 0 inside, 1 outside)
   -C, --cwd <dir>        Run as if started in <dir>
-  -c, --config <file>    Use specified config file
-      --network          Enable network access (default: true)
-      --docker           Enable docker socket access
+  -c, --config <file>    Use specified config file instead of project config
+      --network          Enable network access (default: true; use --network=false to disable)
+      --docker           Enable docker socket access (default: false)
       --dry-run          Print bwrap command without executing
-      --debug            Print sandbox startup details to stderr
+      --debug            Print config, mount resolution, and startup details to stderr
       --memory <size>    Set recursive cgroup RAM limit, e.g. 12G, 512M (systemd suffixes: K/M/G/T, not KB/MB/GB/TB)
       --swap <size>      Set recursive cgroup swap limit, e.g. 1G, 512M, or 0
       --tasks <n>        Set recursive cgroup task/thread limit
       --cpu <quota>      Set optional recursive CPU quota, e.g. 300%
-      --ro <path>        Add read-only path (repeatable)
-      --rw <path>        Add read-write path (repeatable)
-      --exclude <path>   Exclude path from sandbox (repeatable)
+      --ro <path>        Add read-only path or glob (repeatable)
+      --rw <path>        Add read-write path or glob (repeatable)
+      --exclude <path>   Mask/hide path or glob (repeatable)
       --device <path>    Expose a device node under /dev, e.g. /dev/kvm (repeatable)
-      --cmd <key=value>  Command wrapper override (repeatable)
+      --cmd <key=value>  Command rule override: true (raw), false (block), @git, or <script> (repeatable)
+
+Defaults & Isolation:
+  • Root filesystem (/) is read-only; cwd (-C) and /tmp are read-write.
+  • ~/.ssh, ~/.gnupg, and ~/.aws are masked; sandbox config, git hooks/config,
+    and detected lint configs are read-only; git uses the @git safety wrapper.
+  • Specificity: exact path beats glob, deeper path beats ancestor, later layer
+    wins (CLI > project > global > preset); within a layer: exclude > ro > rw.
+
+Config (JSONC) & Precedence:
+  • Order: defaults -> presets -> global (~/.config/agent-sandbox/config.json{,c}
+    or $XDG_CONFIG_HOME/...) -> project (<cwd>/.agent-sandbox.json{,c}, or -c) -> CLI.
+  • Keys: filesystem.{presets,ro,rw,exclude,devices}, commands, limits.{memory,swap,tasks,cpu},
+    network, docker. (Comments and trailing commas allowed; ~ expands, $ENV does not.)
+
+Presets (default: @all; disable with !@all or !@name):
+  • @base       cwd RW, ~ RO, secrets excluded (~/.ssh, ~/.gnupg, ~/.aws)
+  • @caches     build caches RW (~/.cache, ~/go, ~/.bun, ~/.npm, ~/.cargo)
+  • @agents     agent state RW (~/.codex, ~/.claude, ~/.claude.json, ~/.pi, ~/.gemini, ~/.config/antigravity)
+  • @git        protect .git/hooks & config (supports subdirs and linked/bare worktrees)
+  • @git-strict also lock tags & non-current branch refs RO
+  • @lint/all   protect lint configs (@lint/ts, @lint/go, @lint/python)
 
 Examples:
   agent-sandbox echo hello
@@ -321,6 +343,7 @@ Examples:
   agent-sandbox --memory 8G --swap 0 --cpu 300% claude
   agent-sandbox --ro /data --rw /tmp/out my-script.sh
   agent-sandbox --device /dev/kvm make vm
+  agent-sandbox --cmd git=true --dry-run git status
   agent-sandbox --check`
 
 func printUsage(output io.Writer) {
@@ -371,7 +394,7 @@ func checkPlatformPrerequisites() error {
 
 	_, err := exec.LookPath("bwrap")
 	if err != nil {
-		return errors.New("checking platform prerequisites: bwrap not found in PATH (try installing with: sudo apt install bubblewrap)")
+		return errors.New("checking platform prerequisites: bwrap not found in PATH (install bubblewrap and ensure bwrap is on PATH)")
 	}
 
 	return nil

@@ -517,3 +517,30 @@ func Test_Check_Flag_Outside_Sandbox(t *testing.T) {
 
 	AssertContains(t, stdout, "outside sandbox")
 }
+
+func Test_Run_Help_Is_Self_Discoverable_When_Inspecting_CLI(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+	stdout, _, code := c.Run("--help")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	for _, required := range []string{
+		"Defaults & Isolation:",
+		"Config (JSONC) & Precedence:",
+		"Presets (default: @all; disable with !@all or !@name):",
+		"~/.config/agent-sandbox/config.json{,c}",
+		".agent-sandbox.json{,c}",
+		"filesystem.{presets,ro,rw,exclude,devices}",
+		"@git-strict",
+		"~/.gemini",
+		"~/.config/antigravity",
+		"true (raw), false (block), @git",
+		"exit 0 inside, 1 outside",
+	} {
+		AssertContains(t, stdout, required)
+	}
+}
