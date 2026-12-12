@@ -251,10 +251,14 @@ func newSandbox(cfg *Config, env sandbox.Environment, debug *DebugLogger) (*sand
 	// Protect project config files from modification by sandboxed processes.
 	//
 	// These live under the (typically RW) workdir mount, so they must be
-	// re-mounted read-only explicitly.
+	// re-mounted read-only explicitly. The project config is protected even
+	// when --config replaces it, because a later launch without --config
+	// loads it. At launch, a legacy .json file can only exist here when --config
+	// is used, since LoadConfig rejects it otherwise. It stays read-only so that a
+	// sandboxed process cannot change it before the user renames it.
 	mounts = append(mounts,
-		sandbox.ROTry(filepath.Join(env.WorkDir, ".agent-sandbox.json")),
-		sandbox.ROTry(filepath.Join(env.WorkDir, ".agent-sandbox.jsonc")),
+		sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigLegacyFileName)),
+		sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigFileName)),
 	)
 
 	runtimeRoot := filepath.Dir(sandboxBinaryPath)

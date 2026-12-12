@@ -139,7 +139,7 @@ When `agent-sandbox` receives an interrupt signal (SIGINT/SIGTERM):
 1. Built-in defaults
 2. Global config (always loaded if exists, even with `-c`)
 3. Project config OR `-c` path (one or the other, not both):
-   - Default: loads `.agent-sandbox.json` or `.agent-sandbox.jsonc` from current directory (if exists)
+   - Default: loads `.agent-sandbox.jsonc` from current directory (if exists)
    - With `-c PATH`: loads PATH instead, project config is ignored
 4. CLI flags (highest priority)
 
@@ -147,12 +147,12 @@ When `agent-sandbox` receives an interrupt signal (SIGINT/SIGTERM):
 
 | Location | Path | Format |
 |----------|------|--------|
-| Global | `$XDG_CONFIG_HOME/agent-sandbox/config.json` or `.jsonc` (defaults to `~/.config/agent-sandbox/`) | JSON or JSONC |
-| Project | `.agent-sandbox.json` or `.agent-sandbox.jsonc` in current directory | JSON or JSONC |
+| Global | `$XDG_CONFIG_HOME/agent-sandbox/config.jsonc` (defaults to `~/.config/agent-sandbox/`) | JSONC |
+| Project | `.agent-sandbox.jsonc` in current directory | JSONC |
 
-Each location supports either `.json` or `.jsonc` extension, but not both. If both exist, it's an error.
+Each location has exactly one file name. Earlier versions also read `config.json` and `.agent-sandbox.json`. If such a legacy file exists, agent-sandbox exits with an error that asks you to rename it to `.jsonc`. It does not ignore the file, because ignoring its `ro` or `exclude` rules would widen the sandbox. With `-c`, the project location is not read, so a legacy `.agent-sandbox.json` there is not an error.
 
-**Format:** Both `.json` and `.jsonc` files accept JSONC (`//` and `/* */` comments, trailing commas).
+**Format:** JSONC (`//` and `/* */` comments, trailing commas). A `-c PATH` file may have any name and is parsed the same way.
 
 **Example:**
 ```jsonc
@@ -493,7 +493,7 @@ esac
 exec "$AGENT_SANDBOX_REAL" "$@"
 ```
 
-`~/.config/agent-sandbox/config.json`:
+`~/.config/agent-sandbox/config.jsonc`:
 ```jsonc
 {
   "commands": {
@@ -596,7 +596,7 @@ All environment variables from the parent process are passed through to the sand
 |-----------|-------------|
 | `ro` paths | Cannot be modified, deleted, or overwritten |
 | `exclude` paths | Contents cannot be read (paths may be detectable as empty placeholders) |
-| Config files | `.agent-sandbox.json`/`.jsonc` and global config are read-only when present; missing config files can be created and affect future runs |
+| Config files | `.agent-sandbox.jsonc` and global config are read-only when present; missing config files can be created and affect future runs |
 | Sandbox detection | `--check` uses the reserved `/run/agent-sandbox` marker (policy mounts cannot override it in the CLI) |
 | Blocked commands | Cannot execute when wrapper set to `false` or operation forbidden |
 | Network (disabled) | No network access when `--network=false` |
@@ -609,7 +609,7 @@ All environment variables from the parent process are passed through to the sand
 | Condition | Behavior |
 |-----------|----------|
 | Invalid JSON/JSONC config | Error, exit |
-| Both .json and .jsonc exist at same location | Error, exit |
+| Legacy `.json` config exists (global config, or project config without `-c`) | Error, exit (rename it to `.jsonc`) |
 | Unknown preset referenced | Error, exit |
 | Invalid glob pattern | Error, exit |
 | Path doesn't exist (`filesystem.ro/rw/exclude`, `--ro/--rw/--exclude`) | Skip silently |
@@ -677,7 +677,7 @@ agent-sandbox --rw ./dist npm run build
 agent-sandbox --exclude .env --exclude secrets/ npm test
 ```
 
-**Project config (`.agent-sandbox.json` or `.agent-sandbox.jsonc`):**
+**Project config (`.agent-sandbox.jsonc`):**
 ```jsonc
 {
   "filesystem": {
@@ -695,7 +695,7 @@ agent-sandbox --exclude .env --exclude secrets/ npm test
 }
 ```
 
-**Global config (`~/.config/agent-sandbox/config.json` or `config.jsonc`):**
+**Global config (`~/.config/agent-sandbox/config.jsonc`):**
 ```jsonc
 {
   "docker": true,

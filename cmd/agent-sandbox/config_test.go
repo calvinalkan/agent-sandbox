@@ -29,21 +29,6 @@ func Test_LoadConfig_Returns_Defaults_When_No_Config_Files_Exist(t *testing.T) {
 // Project Config Loading
 // =============================================================================
 
-func Test_LoadConfig_Loads_Project_Json_File(t *testing.T) {
-	t.Parallel()
-
-	(&configTestCase{
-		files: map[string]string{
-			".agent-sandbox.json": `{"network": false, "docker": true}`,
-		},
-		want: Config{
-			Network:  boolPtr(false),
-			Docker:   boolPtr(true),
-			Commands: defaultCommands(),
-		},
-	}).run(t)
-}
-
 func Test_LoadConfig_Loads_Project_Jsonc_File(t *testing.T) {
 	t.Parallel()
 
@@ -62,12 +47,12 @@ func Test_LoadConfig_Loads_Project_Jsonc_File(t *testing.T) {
 	}).run(t)
 }
 
-func Test_LoadConfig_Allows_Comments_In_Json_Files(t *testing.T) {
+func Test_LoadConfig_Allows_Comments_When_Project_Config_Has_Line_And_Block_Comments(t *testing.T) {
 	t.Parallel()
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				// line comment
 				/* block comment */
 				"docker": true
@@ -84,21 +69,6 @@ func Test_LoadConfig_Allows_Comments_In_Json_Files(t *testing.T) {
 // =============================================================================
 // Global Config Loading
 // =============================================================================
-
-func Test_LoadConfig_Loads_Global_Json_File(t *testing.T) {
-	t.Parallel()
-
-	(&configTestCase{
-		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{"network": false}`,
-		},
-		want: Config{
-			Network:  boolPtr(false),
-			Docker:   boolPtr(false),
-			Commands: defaultCommands(),
-		},
-	}).run(t)
-}
 
 func Test_LoadConfig_Loads_Global_Jsonc_File(t *testing.T) {
 	t.Parallel()
@@ -127,10 +97,10 @@ func Test_LoadConfig_Project_Overrides_Global(t *testing.T) {
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{"network": false, "docker": true}`,
+			"agent-sandbox/config.jsonc": `{"network": false, "docker": true}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{"network": true}`,
+			".agent-sandbox.jsonc": `{"network": true}`,
 		},
 		want: Config{
 			Network:  boolPtr(true), // project overrides
@@ -145,11 +115,11 @@ func Test_LoadConfig_Explicit_Config_Replaces_Project_But_Not_Global(t *testing.
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{"docker": true}`,
+			"agent-sandbox/config.jsonc": `{"docker": true}`,
 		},
 		files: map[string]string{
-			"custom.json":         `{"network": false}`,
-			".agent-sandbox.json": `{"network": true, "docker": false}`,
+			"custom.json":          `{"network": false}`,
+			".agent-sandbox.jsonc": `{"network": true, "docker": false}`,
 		},
 		configPath: "custom.json",
 		want: Config{
@@ -223,7 +193,7 @@ func Test_LoadConfig_Sets_All_Filesystem_Fields_From_Project(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"filesystem": {
 					"presets": ["!@lint/python"],
 					"ro": ["/project/ro"],
@@ -251,7 +221,7 @@ func Test_LoadConfig_Concatenates_Global_And_Project_Filesystem_Arrays(t *testin
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{
+			"agent-sandbox/config.jsonc": `{
 				"filesystem": {
 					"presets": ["!@lint/go"],
 					"ro": ["/global/ro"],
@@ -261,7 +231,7 @@ func Test_LoadConfig_Concatenates_Global_And_Project_Filesystem_Arrays(t *testin
 			}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"filesystem": {
 					"presets": ["!@lint/python"],
 					"ro": ["/project/ro"],
@@ -289,7 +259,7 @@ func Test_LoadConfig_Preserves_Global_Filesystem_When_Project_Is_Empty(t *testin
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{
+			"agent-sandbox/config.jsonc": `{
 				"filesystem": {
 					"ro": ["/global/ro"],
 					"rw": ["/global/rw"]
@@ -297,7 +267,7 @@ func Test_LoadConfig_Preserves_Global_Filesystem_When_Project_Is_Empty(t *testin
 			}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{"network": false}`,
+			".agent-sandbox.jsonc": `{"network": false}`,
 		},
 		want: Config{
 			Network: boolPtr(false),
@@ -320,10 +290,10 @@ func Test_LoadConfig_Concatenates_Devices_When_Global_And_Project_Set_Them(t *te
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{"filesystem": {"devices": ["/dev/null"]}}`,
+			"agent-sandbox/config.jsonc": `{"filesystem": {"devices": ["/dev/null"]}}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/zero"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"devices": ["/dev/zero"]}}`,
 		},
 		want: Config{
 			Network:    boolPtr(true),
@@ -339,7 +309,7 @@ func Test_LoadConfig_Accepts_Device_When_Path_Is_Missing(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/agent-sandbox-missing"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"devices": ["/dev/agent-sandbox-missing"]}}`,
 		},
 		want: Config{
 			Network:    boolPtr(true),
@@ -355,7 +325,7 @@ func Test_LoadConfig_Returns_Error_When_Device_Is_Relative(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"devices": ["dev/kvm"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"devices": ["dev/kvm"]}}`,
 		},
 		wantErr: "must be an absolute path under /dev/",
 	}).run(t)
@@ -366,7 +336,7 @@ func Test_LoadConfig_Returns_Error_When_Device_Is_Outside_Dev(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/../tmp"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"devices": ["/dev/../tmp"]}}`,
 		},
 		wantErr: "must be an absolute path under /dev/",
 	}).run(t)
@@ -377,7 +347,7 @@ func Test_LoadConfig_Returns_Error_When_Device_Is_A_Directory(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"devices": ["/dev/pts"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"devices": ["/dev/pts"]}}`,
 		},
 		wantErr: "not a device node",
 	}).run(t)
@@ -392,7 +362,7 @@ func Test_LoadConfig_Parses_All_Command_Rule_Types(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"commands": {
 					"git": "@git",
 					"rm": false,
@@ -419,7 +389,7 @@ func Test_LoadConfig_Project_Commands_Override_Global_Commands(t *testing.T) {
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{
+			"agent-sandbox/config.jsonc": `{
 				"commands": {
 					"git": "@git",
 					"rm": false
@@ -427,7 +397,7 @@ func Test_LoadConfig_Project_Commands_Override_Global_Commands(t *testing.T) {
 			}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"commands": {
 					"git": true
 				}
@@ -449,7 +419,7 @@ func Test_LoadConfig_Project_Commands_Add_To_Defaults(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"commands": {
 					"rm": false
 				}
@@ -471,7 +441,7 @@ func Test_LoadConfig_Commands_Three_Layer_Override(t *testing.T) {
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{
+			"agent-sandbox/config.jsonc": `{
 				"commands": {
 					"git": false,
 					"npm": "~/npm-wrapper"
@@ -479,7 +449,7 @@ func Test_LoadConfig_Commands_Three_Layer_Override(t *testing.T) {
 			}`,
 		},
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"commands": {
 					"npm": true
 				}
@@ -501,7 +471,7 @@ func Test_LoadConfig_Preserves_Default_Commands_When_Commands_Section_Empty(t *t
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{
+			".agent-sandbox.jsonc": `{
 				"network": false,
 				"commands": {}
 			}`,
@@ -518,7 +488,46 @@ func Test_LoadConfig_Preserves_Default_Commands_When_Commands_Section_Empty(t *t
 // Errors
 // =============================================================================
 
-func Test_LoadConfig_Returns_Error_When_Both_Json_And_Jsonc_Exist_For_Project(t *testing.T) {
+func Test_LoadConfig_Returns_Rename_Hint_When_Legacy_Project_Json_Exists(t *testing.T) {
+	t.Parallel()
+
+	workDir := t.TempDir()
+	legacyPath := filepath.Join(workDir, ".agent-sandbox.json")
+	mustWriteFile(t, legacyPath, `{"filesystem": {"exclude": ["~/.config/gh"]}}`)
+
+	_, err := LoadConfig(LoadConfigInput{
+		WorkDirOverride: workDir,
+		EnvVars:         map[string]string{"XDG_CONFIG_HOME": t.TempDir()},
+	})
+
+	want := legacyPath + ": .json config files are no longer read; check its contents, then rename it to " +
+		filepath.Join(workDir, ".agent-sandbox.jsonc")
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+}
+
+func Test_LoadConfig_Returns_Rename_Hint_When_Legacy_Global_Json_Exists(t *testing.T) {
+	t.Parallel()
+
+	xdgConfigHome := t.TempDir()
+	legacyPath := filepath.Join(xdgConfigHome, "agent-sandbox", "config.json")
+	mustMkdir(t, filepath.Dir(legacyPath))
+	mustWriteFile(t, legacyPath, `{"filesystem": {"exclude": ["~/.config/gh"]}}`)
+
+	_, err := LoadConfig(LoadConfigInput{
+		WorkDirOverride: t.TempDir(),
+		EnvVars:         map[string]string{"XDG_CONFIG_HOME": xdgConfigHome},
+	})
+
+	want := legacyPath + ": .json config files are no longer read; check its contents, then rename it to " +
+		filepath.Join(xdgConfigHome, "agent-sandbox", "config.jsonc")
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+}
+
+func Test_LoadConfig_Returns_Rename_Hint_When_Legacy_Project_Json_Exists_Next_To_Jsonc(t *testing.T) {
 	t.Parallel()
 
 	(&configTestCase{
@@ -526,19 +535,50 @@ func Test_LoadConfig_Returns_Error_When_Both_Json_And_Jsonc_Exist_For_Project(t 
 			".agent-sandbox.json":  `{}`,
 			".agent-sandbox.jsonc": `{}`,
 		},
-		wantErr: "both",
+		wantErr: ".agent-sandbox.json: .json config files are no longer read",
 	}).run(t)
 }
 
-func Test_LoadConfig_Returns_Error_When_Both_Json_And_Jsonc_Exist_For_Global(t *testing.T) {
+func Test_LoadConfig_Returns_Rename_Hint_When_Legacy_Global_Json_Exists_With_Explicit_Config(t *testing.T) {
 	t.Parallel()
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json":  `{}`,
-			"agent-sandbox/config.jsonc": `{}`,
+			"agent-sandbox/config.json": `{}`,
 		},
-		wantErr: "both",
+		files: map[string]string{
+			"custom.jsonc": `{}`,
+		},
+		configPath: "custom.jsonc",
+		wantErr:    "config.json: .json config files are no longer read",
+	}).run(t)
+}
+
+func Test_LoadConfig_Ignores_Legacy_Project_Json_When_Explicit_Config_Replaces_Project_Config(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.json": `{"network": true}`,
+			"custom.json":         `{"network": false}`,
+		},
+		configPath: "custom.json",
+		want: Config{
+			Network:  boolPtr(false),
+			Docker:   boolPtr(false),
+			Commands: defaultCommands(),
+		},
+	}).run(t)
+}
+
+func Test_LoadConfig_Returns_Error_When_Project_Config_Is_A_Directory(t *testing.T) {
+	t.Parallel()
+
+	(&configTestCase{
+		files: map[string]string{
+			".agent-sandbox.jsonc/file": `{}`,
+		},
+		wantErr: "is a directory",
 	}).run(t)
 }
 
@@ -556,7 +596,7 @@ func Test_LoadConfig_Returns_Error_When_Project_Json_Invalid(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{invalid}`,
+			".agent-sandbox.jsonc": `{invalid}`,
 		},
 		wantErr: "parsing config",
 	}).run(t)
@@ -567,7 +607,7 @@ func Test_LoadConfig_Returns_Error_When_Global_Json_Invalid(t *testing.T) {
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{not valid json}`,
+			"agent-sandbox/config.jsonc": `{not valid json}`,
 		},
 		wantErr: "parsing config",
 	}).run(t)
@@ -578,7 +618,7 @@ func Test_LoadConfig_Returns_Error_When_Command_Rule_Is_Number(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"commands": {"git": 123}}`,
+			".agent-sandbox.jsonc": `{"commands": {"git": 123}}`,
 		},
 		wantErr: "must be boolean or string",
 	}).run(t)
@@ -589,7 +629,7 @@ func Test_LoadConfig_Returns_Error_When_Command_Rule_Is_Array(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"commands": {"git": []}}`,
+			".agent-sandbox.jsonc": `{"commands": {"git": []}}`,
 		},
 		wantErr: "must be boolean or string",
 	}).run(t)
@@ -600,7 +640,7 @@ func Test_LoadConfig_Returns_Error_When_Command_Rule_Is_Object(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"commands": {"git": {}}}`,
+			".agent-sandbox.jsonc": `{"commands": {"git": {}}}`,
 		},
 		wantErr: "must be boolean or string",
 	}).run(t)
@@ -611,7 +651,7 @@ func Test_LoadConfig_Returns_Error_When_Command_Rule_Is_Null(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"commands": {"git": null}}`,
+			".agent-sandbox.jsonc": `{"commands": {"git": null}}`,
 		},
 		wantErr: "must be boolean or string",
 	}).run(t)
@@ -622,9 +662,9 @@ func Test_LoadConfig_Error_Message_Includes_File_Path(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{invalid}`,
+			".agent-sandbox.jsonc": `{invalid}`,
 		},
-		wantErr: ".agent-sandbox.json",
+		wantErr: ".agent-sandbox.jsonc",
 	}).run(t)
 }
 
@@ -633,7 +673,7 @@ func Test_LoadConfig_Returns_Error_When_Top_Level_Field_Is_Unknown(t *testing.T)
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"readonly": ["Makefile"]}`,
+			".agent-sandbox.jsonc": `{"readonly": ["Makefile"]}`,
 		},
 		wantErr: `unknown field "readonly"`,
 	}).run(t)
@@ -644,7 +684,7 @@ func Test_LoadConfig_Returns_Error_When_Global_Config_Has_Unknown_Field(t *testi
 
 	(&configTestCase{
 		globalFiles: map[string]string{
-			"agent-sandbox/config.json": `{"unknown_option": true}`,
+			"agent-sandbox/config.jsonc": `{"unknown_option": true}`,
 		},
 		wantErr: `unknown field "unknown_option"`,
 	}).run(t)
@@ -655,7 +695,7 @@ func Test_LoadConfig_Returns_Error_When_Filesystem_Has_Unknown_Nested_Field(t *t
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"filesystem": {"readonly": ["Makefile"]}}`,
+			".agent-sandbox.jsonc": `{"filesystem": {"readonly": ["Makefile"]}}`,
 		},
 		wantErr: `unknown field "readonly"`,
 	}).run(t)
@@ -666,7 +706,7 @@ func Test_LoadConfig_Returns_Error_When_Field_Name_Is_Misspelled(t *testing.T) {
 
 	(&configTestCase{
 		files: map[string]string{
-			".agent-sandbox.json": `{"netwerk": true}`,
+			".agent-sandbox.jsonc": `{"netwerk": true}`,
 		},
 		wantErr: `unknown field "netwerk"`,
 	}).run(t)
@@ -682,7 +722,7 @@ func Test_LoadConfig_Tracks_Global_Config_Path(t *testing.T) {
 	workDir := t.TempDir()
 	xdgConfigHome := t.TempDir()
 
-	globalPath := filepath.Join(xdgConfigHome, "agent-sandbox", "config.json")
+	globalPath := filepath.Join(xdgConfigHome, "agent-sandbox", "config.jsonc")
 	mustMkdir(t, filepath.Dir(globalPath))
 	mustWriteFile(t, globalPath, `{}`)
 
@@ -705,7 +745,7 @@ func Test_LoadConfig_Tracks_Project_Config_Path(t *testing.T) {
 	workDir := t.TempDir()
 	xdgConfigHome := t.TempDir()
 
-	projectPath := filepath.Join(workDir, ".agent-sandbox.json")
+	projectPath := filepath.Join(workDir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, projectPath, `{}`)
 
 	got, err := LoadConfig(LoadConfigInput{
@@ -729,7 +769,7 @@ func Test_LoadConfig_Tracks_Explicit_Config_And_Skips_Project(t *testing.T) {
 
 	explicitPath := filepath.Join(workDir, "custom.json")
 	mustWriteFile(t, explicitPath, `{}`)
-	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.json"), `{}`)
+	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.jsonc"), `{}`)
 
 	got, err := LoadConfig(LoadConfigInput{
 		WorkDirOverride: workDir,
@@ -755,10 +795,10 @@ func Test_LoadConfig_Tracks_Global_And_Project_Filesystem_Separately(t *testing.
 	workDir := t.TempDir()
 	xdgConfigHome := t.TempDir()
 
-	globalPath := filepath.Join(xdgConfigHome, "agent-sandbox", "config.json")
+	globalPath := filepath.Join(xdgConfigHome, "agent-sandbox", "config.jsonc")
 	mustMkdir(t, filepath.Dir(globalPath))
 	mustWriteFile(t, globalPath, `{"filesystem":{"ro":["/global/path"]}}`)
-	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.json"), `{"filesystem":{"ro":["/project/path"]}}`)
+	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.jsonc"), `{"filesystem":{"ro":["/project/path"]}}`)
 
 	got, err := LoadConfig(LoadConfigInput{
 		WorkDirOverride: workDir,
