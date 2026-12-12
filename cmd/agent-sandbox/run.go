@@ -319,6 +319,8 @@ Defaults & Isolation:
   • Root filesystem (/) is read-only; cwd (-C) and /tmp are read-write.
   • ~/.ssh, ~/.gnupg, and ~/.aws are masked; sandbox config, git hooks/config,
     and detected lint configs are read-only; git uses the @git safety wrapper.
+  • A missing <cwd>/.agent-sandbox.jsonc is created as a placeholder ({})
+    so that sandboxed processes cannot plant a project config there.
   • Specificity: exact path beats glob, deeper path beats ancestor, later layer
     wins (CLI > project > global > preset); within a layer: exclude > ro > rw.
 

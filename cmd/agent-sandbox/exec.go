@@ -93,6 +93,13 @@ func ExecuteSandbox(ctx context.Context, input *ExecuteSandboxInput) (int, error
 		debug.Phase("sandbox")
 	}
 
+	// newSandbox mounts the project config read-only, which protects it only
+	// if the file exists. See config_placeholder.go.
+	_, err = createProjectConfigPlaceholder(cfg.EffectiveCwd, debug)
+	if err != nil {
+		return 0, err
+	}
+
 	sb, err := newSandbox(cfg, sandboxEnv, debug)
 	if err != nil {
 		return 0, err
@@ -253,9 +260,12 @@ func newSandbox(cfg *Config, env sandbox.Environment, debug *DebugLogger) (*sand
 	// These live under the (typically RW) workdir mount, so they must be
 	// re-mounted read-only explicitly. The project config is protected even
 	// when --config replaces it, because a later launch without --config
-	// loads it. At launch, a legacy .json file can only exist here when --config
-	// is used, since LoadConfig rejects it otherwise. It stays read-only so that a
-	// sandboxed process cannot change it before the user renames it.
+	// loads it. ExecuteSandbox has created a placeholder if it was missing,
+	// so this mount applies unless a sandboxed process could not create the
+	// file anyway. At launch, a legacy .json file can only exist here when
+	// --config is used, since LoadConfig rejects it otherwise. It stays
+	// read-only so that a sandboxed process cannot change it before the user
+	// renames it.
 	mounts = append(mounts,
 		sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigLegacyFileName)),
 		sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigFileName)),

@@ -295,6 +295,10 @@ linters:
         text: "G204:"
         linters:
           - gosec
+      - path: config_placeholder\.go
+        text: "G302:" # the placeholder is a non-secret project file, created 0644 like other project files
+        linters:
+          - gosec
       - path: sandbox\.go
         text: "G204:" # sandbox executes bwrap by design
         linters:

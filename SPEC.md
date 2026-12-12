@@ -154,6 +154,10 @@ Each location has exactly one file name. Earlier versions also read `config.json
 
 **Format:** JSONC (`//` and `/* */` comments, trailing commas). A `-c PATH` file may have any name and is parsed the same way.
 
+**Project config placeholder:** Before building the sandbox, agent-sandbox creates `.agent-sandbox.jsonc` in the working directory if nothing exists at that path, with or without `-c`. The sandbox mounts this file read-only, but a read-only mount needs an existing file: without the placeholder, a sandboxed process could create the project config, and the next launch in that directory would load it. The placeholder holds one comment line and `{}`, so it changes nothing; you may edit it. agent-sandbox creates it with mode `0644` (subject to the umask) and never overwrites an existing file, directory or symlink. `--dry-run` creates it too, so the printed command matches a real launch.
+
+If the working directory is not writable, the placeholder is skipped when a sandboxed process could not create the file either: the directory is on a read-only filesystem, or another user owns it. If you own the directory, a sandboxed process could make it writable and plant a config, so agent-sandbox exits with an error instead.
+
 **Example:**
 ```jsonc
 {
@@ -596,7 +600,7 @@ All environment variables from the parent process are passed through to the sand
 |-----------|-------------|
 | `ro` paths | Cannot be modified, deleted, or overwritten |
 | `exclude` paths | Contents cannot be read (paths may be detectable as empty placeholders) |
-| Config files | `.agent-sandbox.jsonc` and global config are read-only when present; missing config files can be created and affect future runs |
+| Config files | `.agent-sandbox.jsonc` in the working directory and the global config are read-only. A missing project config is reserved with a placeholder before the sandbox starts, so a sandboxed process cannot create one there. Configs in other directories (for example a subdirectory) are not reserved and apply when a launch starts there. |
 | Sandbox detection | `--check` uses the reserved `/run/agent-sandbox` marker (policy mounts cannot override it in the CLI) |
 | Blocked commands | Cannot execute when wrapper set to `false` or operation forbidden |
 | Network (disabled) | No network access when `--network=false` |
@@ -610,6 +614,7 @@ All environment variables from the parent process are passed through to the sand
 |-----------|----------|
 | Invalid JSON/JSONC config | Error, exit |
 | Legacy `.json` config exists (global config, or project config without `-c`) | Error, exit (rename it to `.jsonc`) |
+| Project config placeholder cannot be created in a working directory you own | Error, exit |
 | Unknown preset referenced | Error, exit |
 | Invalid glob pattern | Error, exit |
 | Path doesn't exist (`filesystem.ro/rw/exclude`, `--ro/--rw/--exclude`) | Skip silently |

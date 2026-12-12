@@ -81,6 +81,10 @@ func GetTestBinaryPath(t *testing.T) string {
 
 // RunBinary spawns the compiled agent-sandbox binary as a subprocess.
 // Returns stdout, stderr, and exit code.
+//
+// RunBinary and RunBinaryWithEnv start the binary in a fresh temp directory.
+// A launch without -C creates a project config placeholder in that
+// directory, which must not be the package directory.
 func RunBinary(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 
@@ -89,6 +93,7 @@ func RunBinary(t *testing.T, args ...string) (string, string, int) {
 	var outBuf, errBuf bytes.Buffer
 
 	cmd := exec.Command(binary, args...)
+	cmd.Dir = t.TempDir()
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
@@ -116,6 +121,7 @@ func RunBinaryWithEnv(t *testing.T, env map[string]string, args ...string) (stri
 	var outBuf, errBuf bytes.Buffer
 
 	cmd := exec.Command(binary, args...)
+	cmd.Dir = t.TempDir()
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 

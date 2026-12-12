@@ -535,6 +535,7 @@ func Test_Run_Help_Is_Self_Discoverable_When_Inspecting_CLI(t *testing.T) {
 		"~/.config/agent-sandbox/config.jsonc",
 		"<cwd>/.agent-sandbox.jsonc",
 		"Legacy .json config names are rejected",
+		"A missing <cwd>/.agent-sandbox.jsonc is created as a placeholder ({})",
 		"filesystem.{presets,ro,rw,exclude,devices}",
 		"@git-strict",
 		"~/.gemini",
