@@ -248,14 +248,11 @@ func newSandbox(cfg *Config, env sandbox.Environment, debug *DebugLogger) (*sand
 		mounts = append(mounts, sandbox.ROTry(p))
 	}
 
-	// Protect project config files from modification by sandboxed processes.
+	// Protect the project config from modification by sandboxed processes.
 	//
-	// These live under the (typically RW) workdir mount, so they must be
+	// It lives under the (typically RW) workdir mount, so it must be
 	// re-mounted read-only explicitly.
-	mounts = append(mounts,
-		sandbox.ROTry(filepath.Join(env.WorkDir, ".agent-sandbox.json")),
-		sandbox.ROTry(filepath.Join(env.WorkDir, ".agent-sandbox.jsonc")),
-	)
+	mounts = append(mounts, sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigFileName)))
 
 	runtimeRoot := filepath.Dir(sandboxBinaryPath)
 

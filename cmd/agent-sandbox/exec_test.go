@@ -953,7 +953,7 @@ func Test_Exec_Applies_Config_Commands_When_Running_Nested_Sandbox(t *testing.T)
 
 	nestedDir := filepath.Join(c.Dir, "nested")
 	mustMkdir(t, nestedDir)
-	mustWriteFile(t, filepath.Join(nestedDir, ".agent-sandbox.json"), `{
+	mustWriteFile(t, filepath.Join(nestedDir, ".agent-sandbox.jsonc"), `{
 		"commands": {
 			"echo": false
 		}
