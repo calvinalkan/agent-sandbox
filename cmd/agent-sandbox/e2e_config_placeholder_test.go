@@ -133,3 +133,68 @@ func Test_Exec_Skips_Project_Config_Placeholder_When_Workdir_Is_Read_Only(t *tes
 		t.Errorf("read-only workdir should have no placeholder, lstat err = %v", err)
 	}
 }
+
+func Test_Exec_Excludes_Project_Config_Placeholder_From_Git_When_Workdir_Is_In_Repo(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+	repo := NewGitRepoAt(t, c.Dir)
+
+	_, stderr, code := c.Run("true")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\nstderr: %s", code, stderr)
+	}
+
+	AssertContains(t, c.ReadFile(".git/info/exclude"), "\n# added by agent-sandbox\n/.agent-sandbox.jsonc\n")
+
+	if status := repo.Output("status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("git status = %q, want the placeholder to be ignored", status)
+	}
+}
+
+func Test_Exec_Leaves_Git_Exclude_Unchanged_When_Project_Config_Exists(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+	NewGitRepoAt(t, c.Dir)
+	c.WriteFile(".agent-sandbox.jsonc", `{"network": true}`)
+
+	before := c.ReadFile(".git/info/exclude")
+
+	_, stderr, code := c.Run("true")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\nstderr: %s", code, stderr)
+	}
+
+	if got := c.ReadFile(".git/info/exclude"); got != before {
+		t.Errorf("info/exclude changed although agent-sandbox created no placeholder:\n%s", got)
+	}
+}
+
+func Test_Exec_Warns_And_Runs_Command_When_Git_Exclude_Cannot_Be_Written(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+	NewGitRepoAt(t, c.Dir)
+
+	excludePath := filepath.Join(c.Dir, ".git", "info", "exclude")
+
+	err := os.Remove(excludePath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+
+	mustMkdir(t, excludePath)
+
+	stdout, stderr, code := c.Run("echo", "ran")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0\nstderr: %s", code, stderr)
+	}
+
+	AssertContains(t, stdout, "ran")
+	AssertContains(t, stderr, "warning: could not exclude the project config placeholder from git")
+
+	if got := c.ReadFile(".agent-sandbox.jsonc"); got != projectConfigPlaceholder {
+		t.Errorf("placeholder content = %q, want %q", got, projectConfigPlaceholder)
+	}
+}

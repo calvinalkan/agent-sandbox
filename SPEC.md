@@ -158,6 +158,8 @@ Each location has exactly one file name. Earlier versions also read `config.json
 
 If the working directory is not writable, the placeholder is skipped when a sandboxed process could not create the file either: the directory is on a read-only filesystem, or another user owns it. If you own the directory, a sandboxed process could make it writable and plant a config, so agent-sandbox exits with an error instead.
 
+**Git exclude entry:** When agent-sandbox creates the placeholder inside a git work tree, it appends an entry for it to the repository's `info/exclude`, so that the placeholder does not show up in `git status`. For a linked worktree, this is the `info/exclude` in the common git directory. The entry follows the comment `# added by agent-sandbox` and is anchored to the placeholder's path relative to the top of the work tree, for example `/.agent-sandbox.jsonc` or `/sub/dir/.agent-sandbox.jsonc`. agent-sandbox adds no entry when the same entry already exists, when the file is tracked, or when `git` is not installed, and it never removes entries. To commit a real project config, run `git add -f .agent-sandbox.jsonc` once; git ignores exclude rules for tracked files. If the entry cannot be written, agent-sandbox prints a warning and runs the command anyway. It runs `git` with `core.fsmonitor` disabled, because a sandboxed process may have been able to change the repository's config.
+
 **Example:**
 ```jsonc
 {

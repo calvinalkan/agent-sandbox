@@ -95,9 +95,18 @@ func ExecuteSandbox(ctx context.Context, input *ExecuteSandboxInput) (int, error
 
 	// newSandbox mounts the project config read-only, which protects it only
 	// if the file exists. See config_placeholder.go.
-	_, err = createProjectConfigPlaceholder(cfg.EffectiveCwd, debug)
+	placeholderCreated, err := createProjectConfigPlaceholder(cfg.EffectiveCwd, debug)
 	if err != nil {
 		return 0, err
+	}
+
+	if placeholderCreated {
+		err = excludeProjectConfigPlaceholderFromGit(ctx, cfg.EffectiveCwd, env, debug)
+		if err != nil {
+			// The placeholder protects the config path regardless. Without the
+			// exclude entry, it only shows up in git status.
+			fmt.Fprintf(stderr, "warning: could not exclude the project config placeholder from git: %v\n", err)
+		}
 	}
 
 	sb, err := newSandbox(cfg, sandboxEnv, debug)

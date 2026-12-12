@@ -105,7 +105,7 @@
             runHook preBuild
             export HOME="$(mktemp -d)"
             go test -race -run '^Test_Sandbox_' ./sandbox
-            go test -race -run '^Test_(LoadConfig|CreateProjectConfigPlaceholder|ParseCmdFlag|ValidateDevices|ResolveConfig|FindConfig|MergeConfig|ExpandPath|Run_Shows_|Run_Global_Help|Run_Version|Run_Help|Run_.*Error|Run_Fails|ParseGitArgs|IsDangerousGit|ExtractSubcommand|EffectivePresets|MountsFromConfig|BuildSandboxCommandRules|WithAgentSandboxOnPath|FilterNestedCommandRules)' ./cmd/agent-sandbox
+            go test -race -run '^Test_(LoadConfig|CreateProjectConfigPlaceholder|ExcludeProjectConfigPlaceholderFromGit|ParseCmdFlag|ValidateDevices|ResolveConfig|FindConfig|MergeConfig|ExpandPath|Run_Shows_|Run_Global_Help|Run_Version|Run_Help|Run_.*Error|Run_Fails|ParseGitArgs|IsDangerousGit|ExtractSubcommand|EffectivePresets|MountsFromConfig|BuildSandboxCommandRules|WithAgentSandboxOnPath|FilterNestedCommandRules)' ./cmd/agent-sandbox
             runHook postBuild
           '';
           installPhase = ''

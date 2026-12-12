@@ -274,6 +274,246 @@ func Test_LoadConfig_Returns_Defaults_When_Project_Config_Is_The_Placeholder(t *
 	}
 }
 
+func Test_ExcludeProjectConfigPlaceholderFromGit_Adds_Anchored_Entry_When_Workdir_Is_Repo_Root(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	mustWriteFile(t, filepath.Join(repo.Dir, ".agent-sandbox.jsonc"), projectConfigPlaceholder)
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	exclude := mustReadFile(t, filepath.Join(repo.Dir, ".git", "info", "exclude"))
+	if !strings.HasSuffix(exclude, "\n# added by agent-sandbox\n/.agent-sandbox.jsonc\n") {
+		t.Errorf("info/exclude does not end with the marked entry:\n%s", exclude)
+	}
+
+	if status := repo.Output("status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("git status = %q, want the placeholder to be ignored", status)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Anchors_Entry_To_Subdirectory_When_Workdir_Is_Below_Repo_Root(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+
+	// The brackets would be a wildcard in a gitignore pattern unless escaped.
+	subDir := filepath.Join(repo.Dir, "sub", "d ir[1]")
+	mustMkdir(t, subDir)
+	mustWriteFile(t, filepath.Join(subDir, ".agent-sandbox.jsonc"), projectConfigPlaceholder)
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), subDir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	exclude := mustReadFile(t, filepath.Join(repo.Dir, ".git", "info", "exclude"))
+	AssertContains(t, exclude, "\n# added by agent-sandbox\n/sub/d ir\\[1]/.agent-sandbox.jsonc\n")
+
+	if status := repo.Output("status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("git status = %q, want the placeholder to be ignored", status)
+	}
+
+	// The anchored entry does not hide a project config in another directory.
+	mustWriteFile(t, filepath.Join(repo.Dir, ".agent-sandbox.jsonc"), "{}")
+
+	if status := repo.Output("status", "--porcelain", "--untracked-files=all"); status != "?? .agent-sandbox.jsonc\n" {
+		t.Errorf("git status = %q, want only the root project config as untracked", status)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Writes_Common_Exclude_When_Workdir_Is_Linked_Worktree(t *testing.T) {
+	t.Parallel()
+
+	mainRepo := NewGitRepoAt(t, t.TempDir())
+	mainRepo.WriteFile("README.md", "initial content")
+	mainRepo.Commit("initial commit")
+
+	worktreeDir := filepath.Join(t.TempDir(), "wt")
+	mainRepo.AddWorktree(worktreeDir, "feature")
+
+	workDir := filepath.Join(worktreeDir, "deep")
+	mustMkdir(t, workDir)
+	mustWriteFile(t, filepath.Join(workDir, ".agent-sandbox.jsonc"), projectConfigPlaceholder)
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), workDir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	// Git reads info/exclude only from the common git directory, which is the
+	// main repository's .git, not from the worktree's own git directory.
+	exclude := mustReadFile(t, filepath.Join(mainRepo.Dir, ".git", "info", "exclude"))
+	AssertContains(t, exclude, "\n# added by agent-sandbox\n/deep/.agent-sandbox.jsonc\n")
+
+	_, err = os.Lstat(filepath.Join(mainRepo.Dir, ".git", "worktrees", "wt", "info", "exclude"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("worktree git directory should have no info/exclude, lstat err = %v", err)
+	}
+
+	worktree := &GitRepo{t: t, Dir: worktreeDir}
+	if status := worktree.Output("status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Errorf("git status in worktree = %q, want the placeholder to be ignored", status)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Adds_Entry_Once_When_Called_Repeatedly(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+
+	for range 2 {
+		err := excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+		if err != nil {
+			t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+		}
+	}
+
+	exclude := mustReadFile(t, filepath.Join(repo.Dir, ".git", "info", "exclude"))
+	if n := strings.Count(exclude, "/.agent-sandbox.jsonc\n"); n != 1 {
+		t.Errorf("entry appears %d times, want 1:\n%s", n, exclude)
+	}
+
+	if n := strings.Count(exclude, "# added by agent-sandbox\n"); n != 1 {
+		t.Errorf("marker appears %d times, want 1:\n%s", n, exclude)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Leaves_Exclude_Unchanged_When_Entry_Exists(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	excludePath := filepath.Join(repo.Dir, ".git", "info", "exclude")
+	mustWriteFile(t, excludePath, "*.log\n/.agent-sandbox.jsonc\n")
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	if got := mustReadFile(t, excludePath); got != "*.log\n/.agent-sandbox.jsonc\n" {
+		t.Errorf("info/exclude = %q, want it unchanged", got)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Starts_New_Line_When_Exclude_Lacks_Final_Newline(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	excludePath := filepath.Join(repo.Dir, ".git", "info", "exclude")
+	mustWriteFile(t, excludePath, "*.log")
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	want := "*.log\n# added by agent-sandbox\n/.agent-sandbox.jsonc\n"
+	if got := mustReadFile(t, excludePath); got != want {
+		t.Errorf("info/exclude = %q, want %q", got, want)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Creates_Exclude_When_Info_Directory_Is_Missing(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+
+	err := os.RemoveAll(filepath.Join(repo.Dir, ".git", "info"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	want := "# added by agent-sandbox\n/.agent-sandbox.jsonc\n"
+	if got := mustReadFile(t, filepath.Join(repo.Dir, ".git", "info", "exclude")); got != want {
+		t.Errorf("info/exclude = %q, want %q", got, want)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Skips_When_Placeholder_Path_Is_Tracked(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	repo.WriteFile(".agent-sandbox.jsonc", `{"network": false}`)
+	repo.Commit("add project config")
+
+	// The user deleted the tracked config, so the next launch created a
+	// placeholder in its place.
+	mustWriteFile(t, filepath.Join(repo.Dir, ".agent-sandbox.jsonc"), projectConfigPlaceholder)
+
+	excludePath := filepath.Join(repo.Dir, ".git", "info", "exclude")
+	before := mustReadFile(t, excludePath)
+
+	var debugOutput bytes.Buffer
+
+	err := excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), NewDebugLogger(&debugOutput))
+	if err != nil {
+		t.Fatalf("excludeProjectConfigPlaceholderFromGit: %v", err)
+	}
+
+	if got := mustReadFile(t, excludePath); got != before {
+		t.Errorf("info/exclude changed for a tracked file:\n%s", got)
+	}
+
+	AssertContains(t, debugOutput.String(), "git exclude: skipped, .agent-sandbox.jsonc is tracked")
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Skips_When_Workdir_Is_Not_In_Work_Tree(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	excludePath := filepath.Join(repo.Dir, ".git", "info", "exclude")
+	before := mustReadFile(t, excludePath)
+
+	tests := []struct {
+		name    string
+		workDir string
+	}{
+		{name: "outside any repository", workDir: t.TempDir()},
+		{name: "inside the git directory", workDir: filepath.Join(repo.Dir, ".git")},
+	}
+
+	for _, tt := range tests {
+		err := excludeProjectConfigPlaceholderFromGit(t.Context(), tt.workDir, gitTestEnv(t), nil)
+		if err != nil {
+			t.Errorf("%s: excludeProjectConfigPlaceholderFromGit: %v", tt.name, err)
+		}
+	}
+
+	if got := mustReadFile(t, excludePath); got != before {
+		t.Errorf("info/exclude changed:\n%s", got)
+	}
+}
+
+func Test_ExcludeProjectConfigPlaceholderFromGit_Returns_Error_When_Exclude_Cannot_Be_Written(t *testing.T) {
+	t.Parallel()
+
+	repo := NewGitRepoAt(t, t.TempDir())
+	excludePath := filepath.Join(repo.Dir, ".git", "info", "exclude")
+
+	err := os.Remove(excludePath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+
+	mustMkdir(t, excludePath)
+
+	err = excludeProjectConfigPlaceholderFromGit(t.Context(), repo.Dir, gitTestEnv(t), nil)
+	if err == nil {
+		t.Fatal("expected an error when info/exclude is a directory, got nil")
+	}
+
+	AssertContains(t, err.Error(), excludePath)
+}
+
 // processUmask reads the umask from /proc so the test does not have to
 // change it, which would race with parallel tests that create files.
 func processUmask(t *testing.T) fs.FileMode {
@@ -296,4 +536,17 @@ func processUmask(t *testing.T) fs.FileMode {
 	t.Fatal("no Umask line in /proc/self/status")
 
 	return 0
+}
+
+// gitTestEnv returns the environment for git calls made by the code under
+// test. It keeps PATH so git is found and uses an empty HOME so the user's
+// global git config does not affect the result.
+func gitTestEnv(t *testing.T) map[string]string {
+	t.Helper()
+
+	return map[string]string{
+		"HOME":                t.TempDir(),
+		"PATH":                os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM": "1",
+	}
 }

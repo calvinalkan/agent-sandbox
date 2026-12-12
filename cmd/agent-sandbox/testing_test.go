@@ -618,6 +618,22 @@ func (r *GitRepo) AddWorktree(worktreeDir, branchName string) {
 	r.run("worktree", "add", worktreeDir, "-b", branchName)
 }
 
+// Output runs git in the repository and returns its stdout.
+func (r *GitRepo) Output(args ...string) string {
+	r.t.Helper()
+
+	cmd := exec.Command(findRealGitBinary(), args...)
+	cmd.Dir = r.Dir
+	cmd.Env = cleanGitEnv()
+
+	output, err := cmd.Output()
+	if err != nil {
+		r.t.Fatalf("git %v failed: %v", args, err)
+	}
+
+	return string(output)
+}
+
 // cleanGitEnv returns os.Environ() with GIT_* variables removed.
 func cleanGitEnv() []string {
 	var clean []string

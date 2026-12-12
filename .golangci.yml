@@ -296,7 +296,7 @@ linters:
         linters:
           - gosec
       - path: config_placeholder\.go
-        text: "G302:" # the placeholder is a non-secret project file, created 0644 like other project files
+        text: "G302:" # the placeholder and git's info/exclude are non-secret repository files, created 0644 like git creates them
         linters:
           - gosec
       - path: sandbox\.go
