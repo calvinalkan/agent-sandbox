@@ -467,7 +467,7 @@ func Test_Config_XDG_CONFIG_HOME_Invalid_JSON_Returns_Error(t *testing.T) {
 
 	// Create XDG config directory with invalid JSON
 	xdgConfig := c.Dir + "/xdg-config"
-	c.WriteFile("xdg-config/agent-sandbox/config.json", `{invalid}`)
+	c.WriteFile("xdg-config/agent-sandbox/config.jsonc", `{invalid}`)
 
 	c.Env["XDG_CONFIG_HOME"] = xdgConfig
 
@@ -532,8 +532,10 @@ func Test_Run_Help_Is_Self_Discoverable_When_Inspecting_CLI(t *testing.T) {
 		"Defaults & Isolation:",
 		"Config (JSONC) & Precedence:",
 		"Presets (default: @all; disable with !@all or !@name):",
-		"~/.config/agent-sandbox/config.json{,c}",
-		".agent-sandbox.json{,c}",
+		"~/.config/agent-sandbox/config.jsonc",
+		"<cwd>/.agent-sandbox.jsonc",
+		"Legacy .json config names are rejected",
+		"A missing <cwd>/.agent-sandbox.jsonc is created as a placeholder ({})",
 		"filesystem.{presets,ro,rw,exclude,devices}",
 		"@git-strict",
 		"~/.gemini",

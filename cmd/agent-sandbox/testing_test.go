@@ -81,6 +81,10 @@ func GetTestBinaryPath(t *testing.T) string {
 
 // RunBinary spawns the compiled agent-sandbox binary as a subprocess.
 // Returns stdout, stderr, and exit code.
+//
+// RunBinary and RunBinaryWithEnv start the binary in a fresh temp directory.
+// A launch without -C creates a project config placeholder in that
+// directory, which must not be the package directory.
 func RunBinary(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 
@@ -89,6 +93,7 @@ func RunBinary(t *testing.T, args ...string) (string, string, int) {
 	var outBuf, errBuf bytes.Buffer
 
 	cmd := exec.Command(binary, args...)
+	cmd.Dir = t.TempDir()
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
@@ -116,6 +121,7 @@ func RunBinaryWithEnv(t *testing.T, env map[string]string, args ...string) (stri
 	var outBuf, errBuf bytes.Buffer
 
 	cmd := exec.Command(binary, args...)
+	cmd.Dir = t.TempDir()
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
@@ -434,6 +440,26 @@ func mustWriteFile(t *testing.T, path, content string) {
 	}
 }
 
+// fileExists checks if a file exists and is not a directory.
+// Returns (true, nil) if file exists, (false, nil) if not found,
+// or (false, error) for other errors (e.g., permission denied).
+func fileExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+
+		return false, fmt.Errorf("checking file %s: %w", path, err)
+	}
+
+	if info.IsDir() {
+		return false, nil
+	}
+
+	return true, nil
+}
+
 // mustReadFile reads content from a file, failing the test if it fails.
 func mustReadFile(t *testing.T, path string) string {
 	t.Helper()
@@ -590,6 +616,22 @@ func (r *GitRepo) AddWorktree(worktreeDir, branchName string) {
 	r.t.Helper()
 
 	r.run("worktree", "add", worktreeDir, "-b", branchName)
+}
+
+// Output runs git in the repository and returns its stdout.
+func (r *GitRepo) Output(args ...string) string {
+	r.t.Helper()
+
+	cmd := exec.Command(findRealGitBinary(), args...)
+	cmd.Dir = r.Dir
+	cmd.Env = cleanGitEnv()
+
+	output, err := cmd.Output()
+	if err != nil {
+		r.t.Fatalf("git %v failed: %v", args, err)
+	}
+
+	return string(output)
 }
 
 // cleanGitEnv returns os.Environ() with GIT_* variables removed.

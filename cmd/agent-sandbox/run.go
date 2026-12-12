@@ -319,12 +319,16 @@ Defaults & Isolation:
   • Root filesystem (/) is read-only; cwd (-C) and /tmp are read-write.
   • ~/.ssh, ~/.gnupg, and ~/.aws are masked; sandbox config, git hooks/config,
     and detected lint configs are read-only; git uses the @git safety wrapper.
+  • A missing <cwd>/.agent-sandbox.jsonc is created as a placeholder ({})
+    so that sandboxed processes cannot plant a project config there; in a
+    git work tree, the placeholder is added to the repo's info/exclude.
   • Specificity: exact path beats glob, deeper path beats ancestor, later layer
     wins (CLI > project > global > preset); within a layer: exclude > ro > rw.
 
 Config (JSONC) & Precedence:
-  • Order: defaults -> presets -> global (~/.config/agent-sandbox/config.json{,c}
-    or $XDG_CONFIG_HOME/...) -> project (<cwd>/.agent-sandbox.json{,c}, or -c) -> CLI.
+  • Order: defaults -> presets -> global (~/.config/agent-sandbox/config.jsonc
+    or $XDG_CONFIG_HOME/...) -> project (<cwd>/.agent-sandbox.jsonc, or -c) -> CLI.
+  • Legacy .json config names are rejected; rename them to .jsonc.
   • Keys: filesystem.{presets,ro,rw,exclude,devices}, commands, limits.{memory,swap,tasks,cpu},
     network, docker. (Comments and trailing commas allowed; ~ expands, $ENV does not.)
 

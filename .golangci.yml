@@ -295,6 +295,10 @@ linters:
         text: "G204:"
         linters:
           - gosec
+      - path: config_placeholder\.go
+        text: "G302:" # the placeholder and git's info/exclude are non-secret repository files, created 0644 like git creates them
+        linters:
+          - gosec
       - path: sandbox\.go
         text: "G204:" # sandbox executes bwrap by design
         linters:

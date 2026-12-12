@@ -44,7 +44,7 @@ func (d *DebugLogger) Phase(name string) {
 }
 
 func (d *DebugLogger) Logf(format string, args ...any) {
-	if d.output == nil {
+	if d == nil || d.output == nil {
 		return
 	}
 

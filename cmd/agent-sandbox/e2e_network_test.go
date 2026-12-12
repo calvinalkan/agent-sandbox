@@ -64,7 +64,7 @@ func Test_Sandbox_Network_Fails_When_Disabled_Via_Config(t *testing.T) {
 	c := NewCLITester(t)
 
 	// Write config that disables network
-	c.WriteFile(".agent-sandbox.json", `{"network": false}`)
+	c.WriteFile(".agent-sandbox.jsonc", `{"network": false}`)
 
 	// Network requests should fail due to config
 	_, stderr, code := c.Run("bash", "-c", networkTestSocket)
@@ -85,7 +85,7 @@ func Test_Sandbox_Network_CLI_Overrides_Config(t *testing.T) {
 	c := NewCLITester(t)
 
 	// Write config that disables network
-	c.WriteFile(".agent-sandbox.json", `{"network": false}`)
+	c.WriteFile(".agent-sandbox.jsonc", `{"network": false}`)
 
 	// But CLI flag should override config and enable network
 	stdout, stderr, code := c.Run("--network=true", "bash", "-c", networkTestSocket)

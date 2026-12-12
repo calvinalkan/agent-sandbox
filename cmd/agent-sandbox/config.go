@@ -156,16 +156,28 @@ func (r CommandRule) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
+// Each config location has exactly one file name. Config files are JSONC
+// (comments and trailing commas allowed via tailscale/hujson).
+const (
+	globalConfigFileName  = "config.jsonc"
+	projectConfigFileName = ".agent-sandbox.jsonc"
+
+	// Earlier versions also read these .json names. LoadConfig refuses to
+	// start when one exists; see loadOptionalConfigFile.
+	globalConfigLegacyFileName  = "config.json"
+	projectConfigLegacyFileName = ".agent-sandbox.json"
+)
+
 // LoadConfig loads configuration with the following precedence (later overrides earlier):
 //  1. Built-in defaults
-//  2. Global config: $XDG_CONFIG_HOME/agent-sandbox/config.json or config.jsonc
+//  2. Global config: $XDG_CONFIG_HOME/agent-sandbox/config.jsonc
 //     (defaults to ~/.config/agent-sandbox/) - always loaded if exists
 //  3. Project config OR --config path (not both):
-//     - Without --config: .agent-sandbox.json or .agent-sandbox.jsonc in workDir
+//     - Without --config: .agent-sandbox.jsonc in workDir
 //     - With --config: uses that path instead of project config
 //
-// Both .json and .jsonc files support comments via tailscale/hujson.
-// If both .json and .jsonc exist at the same location, it's an error.
+// A legacy .json file at the global location, or at the project location when
+// the project config is used, is an error.
 func LoadConfig(input LoadConfigInput) (Config, error) {
 	workDir := input.WorkDirOverride
 	if workDir == "" {
@@ -189,26 +201,26 @@ func LoadConfig(input LoadConfigInput) (Config, error) {
 	cfg := DefaultConfig()
 	cfg.LoadedConfigFiles = make(map[string]string)
 
-	globalConfigBasePath, err := getUserConfigBasePath(input.EnvVars)
+	globalConfigDir, err := getGlobalConfigDir(input.EnvVars)
 	if err != nil {
 		return Config{}, err
 	}
 
-	if globalConfigBasePath != "" {
-		globalConfigPath, findErr := findConfigFile(globalConfigBasePath, false)
-		if findErr == nil {
-			globalCfg, loadErr := parseConfigFile(globalConfigPath)
-			if loadErr != nil {
-				return Config{}, loadErr
-			}
-			// Store global filesystem paths separately for source tracking
-			cfg.GlobalFilesystem = globalCfg.Filesystem
-			cfg = mergeConfigs(&cfg, &globalCfg)
-			cfg.LoadedConfigFiles["global"] = globalConfigPath
-		} else if !errors.Is(findErr, os.ErrNotExist) {
-			return Config{}, findErr
-		}
-		// If os.ErrNotExist, silently skip (per spec)
+	globalConfigPath := filepath.Join(globalConfigDir, globalConfigFileName)
+
+	globalCfg, globalFound, err := loadOptionalConfigFile(
+		globalConfigPath,
+		filepath.Join(globalConfigDir, globalConfigLegacyFileName),
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
+	if globalFound {
+		// Store global filesystem paths separately for source tracking
+		cfg.GlobalFilesystem = globalCfg.Filesystem
+		cfg = mergeConfigs(&cfg, &globalCfg)
+		cfg.LoadedConfigFiles["global"] = globalConfigPath
 	}
 
 	if input.ConfigPath != "" {
@@ -227,22 +239,22 @@ func LoadConfig(input LoadConfigInput) (Config, error) {
 		cfg = mergeConfigs(&cfg, &explicitCfg)
 		cfg.LoadedConfigFiles["explicit"] = configPath
 	} else {
-		projectConfigBasePath := filepath.Join(workDir, ".agent-sandbox")
+		projectConfigPath := filepath.Join(workDir, projectConfigFileName)
 
-		projectConfigPath, findErr := findConfigFile(projectConfigBasePath, false)
-		if findErr == nil {
-			projectCfg, loadErr := parseConfigFile(projectConfigPath)
-			if loadErr != nil {
-				return Config{}, loadErr
-			}
+		projectCfg, projectFound, loadErr := loadOptionalConfigFile(
+			projectConfigPath,
+			filepath.Join(workDir, projectConfigLegacyFileName),
+		)
+		if loadErr != nil {
+			return Config{}, loadErr
+		}
+
+		if projectFound {
 			// Store project filesystem paths separately for source tracking
 			cfg.ProjectFilesystem = projectCfg.Filesystem
 			cfg = mergeConfigs(&cfg, &projectCfg)
 			cfg.LoadedConfigFiles["project"] = projectConfigPath
-		} else if !errors.Is(findErr, os.ErrNotExist) {
-			return Config{}, findErr
 		}
-		// If os.ErrNotExist, silently skip (per spec: project config is optional)
 	}
 
 	cfg.EffectiveCwd = workDir
@@ -442,70 +454,37 @@ func validateCommandRules(commands map[string]CommandRule) error {
 	return nil
 }
 
-// findConfigFile finds a config file at the given base path.
-// It checks for both .json and .jsonc extensions and returns an error if both exist.
-// basePath should be either the full path (for --config) or the directory + base name without extension.
-func findConfigFile(basePath string, isExplicitPath bool) (string, error) {
-	if isExplicitPath {
-		_, err := os.Stat(basePath)
-		if err != nil {
-			return "", fmt.Errorf("config file %s: %w", basePath, err)
-		}
-
-		return basePath, nil
+// loadOptionalConfigFile loads the config file at path and reports whether it
+// exists. A missing file is not an error.
+//
+// legacyPath is the .json name that earlier versions read at the same
+// location. When anything exists there, loading fails instead of ignoring
+// it: the file could hold ro or exclude rules, and ignoring them would widen
+// the sandbox. A sandboxed process can create a legacy project config, so the
+// error asks the user to check the file before renaming it.
+func loadOptionalConfigFile(path, legacyPath string) (Config, bool, error) {
+	_, err := os.Lstat(legacyPath)
+	if err == nil {
+		return Config{}, false, fmt.Errorf("%s: .json config files are no longer read; check its contents, then rename it to %s", legacyPath, path)
 	}
 
-	jsonPath := basePath + ".json"
-	jsoncPath := basePath + ".jsonc"
-
-	jsonExists, jsonErr := fileExists(jsonPath)
-	jsoncExists, jsoncErr := fileExists(jsoncPath)
-
-	if jsonErr != nil && !errors.Is(jsonErr, os.ErrNotExist) {
-		return "", fmt.Errorf("checking %s: %w", jsonPath, jsonErr)
+	if !errors.Is(err, os.ErrNotExist) {
+		return Config{}, false, fmt.Errorf("checking for legacy config %s: %w", legacyPath, err)
 	}
 
-	if jsoncErr != nil && !errors.Is(jsoncErr, os.ErrNotExist) {
-		return "", fmt.Errorf("checking %s: %w", jsoncPath, jsoncErr)
+	cfg, err := parseConfigFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Config{}, false, nil
 	}
 
-	if jsonExists && jsoncExists {
-		return "", fmt.Errorf("duplicate config files found: both %s and %s exist; remove one", jsonPath, jsoncPath)
-	}
-
-	if jsonExists {
-		return jsonPath, nil
-	}
-
-	if jsoncExists {
-		return jsoncPath, nil
-	}
-
-	return "", os.ErrNotExist
-}
-
-// fileExists checks if a file exists and is not a directory.
-// Returns (true, nil) if file exists, (false, nil) if not found,
-// or (false, error) for other errors (e.g., permission denied).
-func fileExists(path string) (bool, error) {
-	info, err := os.Stat(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-
-		return false, fmt.Errorf("checking file %s: %w", path, err)
+		return Config{}, false, err
 	}
 
-	if info.IsDir() {
-		return false, nil
-	}
-
-	return true, nil
+	return cfg, true, nil
 }
 
-// parseConfigFile loads and parses a JSON/JSONC config file.
-// Both .json and .jsonc files support comments via hujson.
+// parseConfigFile loads and parses a JSONC config file.
 // Returns an error if the config contains unknown fields.
 func parseConfigFile(path string) (Config, error) {
 	data, err := os.ReadFile(path)
@@ -513,7 +492,7 @@ func parseConfigFile(path string) (Config, error) {
 		return Config{}, fmt.Errorf("reading config %s: %w", path, err)
 	}
 
-	// Standardize JSONC to JSON (handles comments in both .json and .jsonc)
+	// Standardize JSONC to JSON (strips comments and trailing commas)
 	standardized, err := hujson.Standardize(data)
 	if err != nil {
 		return Config{}, fmt.Errorf("parsing config %s: %w", path, err)
@@ -587,11 +566,11 @@ func mergeConfigs(base, override *Config) Config {
 	return result
 }
 
-// getUserConfigBasePath returns the user config base path (without extension).
+// getGlobalConfigDir returns the directory that holds the global config.
 // Uses env map for XDG_CONFIG_HOME instead of os.Getenv().
-func getUserConfigBasePath(env map[string]string) (string, error) {
+func getGlobalConfigDir(env map[string]string) (string, error) {
 	if xdg, ok := env["XDG_CONFIG_HOME"]; ok && xdg != "" {
-		return filepath.Join(xdg, "agent-sandbox", "config"), nil
+		return filepath.Join(xdg, "agent-sandbox"), nil
 	}
 
 	home, err := os.UserHomeDir()
@@ -599,5 +578,5 @@ func getUserConfigBasePath(env map[string]string) (string, error) {
 		return "", fmt.Errorf("getting home directory: %w", err)
 	}
 
-	return filepath.Join(home, ".config", "agent-sandbox", "config"), nil
+	return filepath.Join(home, ".config", "agent-sandbox"), nil
 }
