@@ -323,8 +323,9 @@ Defaults & Isolation:
     wins (CLI > project > global > preset); within a layer: exclude > ro > rw.
 
 Config (JSONC) & Precedence:
-  • Order: defaults -> presets -> global (~/.config/agent-sandbox/config.json{,c}
-    or $XDG_CONFIG_HOME/...) -> project (<cwd>/.agent-sandbox.json{,c}, or -c) -> CLI.
+  • Order: defaults -> presets -> global (~/.config/agent-sandbox/config.jsonc
+    or $XDG_CONFIG_HOME/...) -> project (<cwd>/.agent-sandbox.jsonc, or -c) -> CLI.
+  • Legacy .json config names are rejected; rename them to .jsonc.
   • Keys: filesystem.{presets,ro,rw,exclude,devices}, commands, limits.{memory,swap,tasks,cpu},
     network, docker. (Comments and trailing commas allowed; ~ expands, $ENV does not.)
 

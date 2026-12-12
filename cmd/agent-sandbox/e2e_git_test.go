@@ -414,7 +414,7 @@ func Test_Git_Commit_Succeeds_When_On_Current_Branch_With_Git_Strict(t *testing.
 	repo.Commit("initial")
 
 	// Write config enabling git-strict
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
 
 	// Create file to commit
@@ -445,7 +445,7 @@ func Test_Git_Branch_Delete_Blocked_When_Git_Strict_Enabled(t *testing.T) {
 	repo.run("checkout", "master")
 	repo.run("merge", "to-delete")
 
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
 
 	// Use -d (safe delete) since -D is blocked by wrapper safety rules
@@ -465,7 +465,7 @@ func Test_Git_Tag_Create_Blocked_When_Git_Strict_Enabled(t *testing.T) {
 	repo.WriteFile("README.md", "# Test")
 	repo.Commit("initial")
 
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
 
 	_, _, code := run("-C", repo.Dir, "git", "tag", "v1.0.0")
@@ -485,7 +485,7 @@ func Test_Git_Tag_Delete_Blocked_When_Git_Strict_Enabled(t *testing.T) {
 	repo.Commit("initial")
 	repo.run("tag", "existing-tag") // Create outside sandbox
 
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
 
 	_, _, code := run("-C", repo.Dir, "git", "tag", "-d", "existing-tag")
@@ -514,7 +514,7 @@ func Test_Git_Hook_Write_Succeeds_When_Git_Preset_Disabled(t *testing.T) {
 	mustWriteFile(t, hookPath, "#!/bin/sh\nexit 0")
 
 	// Disable @git protection
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["!@git"]}}`)
 
 	_, _, code := run("-C", repo.Dir, "sh", "-c", "echo '#!/bin/sh\necho pwned' > "+hookPath)
@@ -540,7 +540,7 @@ func Test_Git_Tag_Create_Succeeds_When_Git_Strict_Disabled(t *testing.T) {
 	repo.Commit("initial")
 
 	// Disable @git-strict protection
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["!@git-strict"]}}`)
 
 	_, stderr, code := run("-C", repo.Dir, "git", "tag", "v1.0.0")
@@ -571,7 +571,7 @@ func Test_Git_Branch_Delete_Succeeds_When_Git_Strict_Disabled(t *testing.T) {
 	repo.run("merge", "to-delete")
 
 	// Disable @git-strict protection
-	configPath := filepath.Join(repo.Dir, ".agent-sandbox.json")
+	configPath := filepath.Join(repo.Dir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["!@git-strict"]}}`)
 
 	// Use -d (safe delete) since -D is blocked by wrapper safety rules
@@ -703,7 +703,7 @@ func Test_Git_Worktree_Commit_Succeeds_And_Other_Branches_Blocked_When_Git_Stric
 	worktreeDir := filepath.Join(testdataTempDir(t), "wt")
 	mainRepo.AddWorktree(worktreeDir, "agent/s1")
 
-	configPath := filepath.Join(worktreeDir, ".agent-sandbox.json")
+	configPath := filepath.Join(worktreeDir, ".agent-sandbox.jsonc")
 	mustWriteFile(t, configPath, `{"filesystem":{"presets":["@git-strict"]}}`)
 
 	_, stderr, code := run("-C", worktreeDir, "sh", "-c", "echo 'strict worktree' > feature.txt && git add feature.txt && git commit -m 'strict worktree commit'")

@@ -842,7 +842,7 @@ func Test_Sandbox_CLI_Rw_Overrides_Project_Config_Ro_For_Same_Path(t *testing.T)
 	}
 
 	// Write project config that marks examples/ as read-only
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"ro": ["examples/"]
 		}
@@ -888,7 +888,7 @@ func Test_Sandbox_CLI_Ro_Overrides_Project_Config_Rw_For_Same_Path(t *testing.T)
 	}
 
 	// Write project config that marks output/ as writable
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"rw": ["output/"]
 		}
@@ -932,7 +932,7 @@ func Test_Sandbox_CLI_Exclude_Overrides_Project_Config_Ro_For_Same_Path(t *testi
 	}
 
 	// Write project config that marks secrets/ as read-only
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"ro": ["secrets/"]
 		}
@@ -990,14 +990,14 @@ func Test_Sandbox_Project_Config_Overrides_Global_Config_For_Same_Path(t *testin
 	// Global config: mark target/ as writable.
 	globalConfigDir := filepath.Join(xdgDir, "agent-sandbox")
 	mustMkdir(t, globalConfigDir)
-	mustWriteFile(t, filepath.Join(globalConfigDir, "config.json"), `{
+	mustWriteFile(t, filepath.Join(globalConfigDir, "config.jsonc"), `{
 		"filesystem": {
 			"rw": ["target/"]
 		}
 	}`)
 
 	// Project config: override and mark target/ as read-only.
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"ro": ["target/"]
 		}
@@ -1055,14 +1055,14 @@ func Test_Sandbox_Project_Config_Overrides_Global_Config_Exclude_For_Same_Path(t
 	// Global config: exclude target/.
 	globalConfigDir := filepath.Join(xdgDir, "agent-sandbox")
 	mustMkdir(t, globalConfigDir)
-	mustWriteFile(t, filepath.Join(globalConfigDir, "config.json"), `{
+	mustWriteFile(t, filepath.Join(globalConfigDir, "config.jsonc"), `{
 		"filesystem": {
 			"exclude": ["target/"]
 		}
 	}`)
 
 	// Project config: override and mark target/ as read-only (should be visible again).
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"ro": ["target/"]
 		}
@@ -1116,7 +1116,7 @@ func Test_Sandbox_Project_Config_Ro_Wins_Over_Rw_For_Same_Path_In_Same_Layer(t *
 	// Same layer conflict: target/ is listed as both rw and ro.
 	// Access-level precedence within a single config layer should be:
 	// exclude > ro > rw.
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"rw": ["target/"],
 			"ro": ["target/"]
@@ -1169,7 +1169,7 @@ func Test_Sandbox_Project_Config_Can_Relax_Global_Config_Ro_For_Same_Path(t *tes
 	// Global config: mark target/ as read-only.
 	globalConfigDir := filepath.Join(xdgDir, "agent-sandbox")
 	mustMkdir(t, globalConfigDir)
-	mustWriteFile(t, filepath.Join(globalConfigDir, "config.json"), `{
+	mustWriteFile(t, filepath.Join(globalConfigDir, "config.jsonc"), `{
 		"filesystem": {
 			"ro": ["target/"]
 		}
@@ -1186,7 +1186,7 @@ func Test_Sandbox_Project_Config_Can_Relax_Global_Config_Ro_For_Same_Path(t *tes
 	}
 
 	// Project config: relax target/ to writable.
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"rw": ["target/"]
 		}
@@ -1223,7 +1223,7 @@ func Test_Sandbox_Project_Config_Exclude_Wins_Over_Ro_For_Same_Path_In_Same_Laye
 	// Same layer conflict: target/ is listed as both ro and exclude.
 	// Access-level precedence within a single config layer should be:
 	// exclude > ro > rw.
-	c.WriteFile(".agent-sandbox.json", `{
+	c.WriteFile(".agent-sandbox.jsonc", `{
 		"filesystem": {
 			"ro": ["target/"],
 			"exclude": ["target/"]

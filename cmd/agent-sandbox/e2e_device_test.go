@@ -56,7 +56,7 @@ func Test_Sandbox_Opens_Device_When_Config_Lists_It(t *testing.T) {
 	requireHostKVM(t)
 
 	c := NewCLITester(t)
-	c.WriteFile(".agent-sandbox.json", `{"filesystem": {"devices": ["/dev/kvm"]}}`)
+	c.WriteFile(".agent-sandbox.jsonc", `{"filesystem": {"devices": ["/dev/kvm"]}}`)
 
 	_, stderr, code := c.Run("sh", "-c", openKVM)
 	if code != 0 {

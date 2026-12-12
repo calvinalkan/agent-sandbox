@@ -434,6 +434,26 @@ func mustWriteFile(t *testing.T, path, content string) {
 	}
 }
 
+// fileExists checks if a file exists and is not a directory.
+// Returns (true, nil) if file exists, (false, nil) if not found,
+// or (false, error) for other errors (e.g., permission denied).
+func fileExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+
+		return false, fmt.Errorf("checking file %s: %w", path, err)
+	}
+
+	if info.IsDir() {
+		return false, nil
+	}
+
+	return true, nil
+}
+
 // mustReadFile reads content from a file, failing the test if it fails.
 func mustReadFile(t *testing.T, path string) string {
 	t.Helper()
