@@ -17,17 +17,13 @@ import (
 func dnsResolverArgs(debugf Debugf) []string {
 	const resolvConf = "/etc/resolv.conf"
 
-	linkTarget, err := os.Readlink(resolvConf)
+	// Follow the whole symlink chain: NixOS links /etc/resolv.conf to
+	// /etc/static/resolv.conf, which links on into /run/systemd/resolve.
+	resolvedPath, err := filepath.EvalSymlinks(resolvConf)
 	if err != nil {
 		return nil
 	}
 
-	resolvedPath := linkTarget
-	if !filepath.IsAbs(resolvedPath) {
-		resolvedPath = filepath.Join(filepath.Dir(resolvConf), resolvedPath)
-	}
-
-	resolvedPath = filepath.Clean(resolvedPath)
 	if resolvedPath == "/run" || !strings.HasPrefix(resolvedPath, "/run/") {
 		return nil
 	}
@@ -48,7 +44,7 @@ func dnsResolverArgs(debugf Debugf) []string {
 	}
 
 	if debugf != nil {
-		debugf("dns: resolv.conf is symlink to %q (resolved=%q); bind-mounting %q", linkTarget, resolvedPath, parentDir)
+		debugf("dns: resolv.conf resolves to %q; bind-mounting %q", resolvedPath, parentDir)
 	}
 
 	return []string{
