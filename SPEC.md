@@ -152,6 +152,8 @@ When `agent-sandbox` receives an interrupt signal (SIGINT/SIGTERM):
 
 Each location has exactly one file name. Earlier versions also read `config.json` and `.agent-sandbox.json`. If such a legacy file exists, agent-sandbox exits with an error that asks you to rename it to `.jsonc`. It does not ignore the file, because ignoring its `ro` or `exclude` rules would widen the sandbox. With `-c`, the project location is not read, so a legacy `.agent-sandbox.json` there is not an error.
 
+When the project config is missing, agent-sandbox creates it before each launch with a placeholder that changes nothing (`{}`). The sandbox mounts the project config read-only, which needs an existing file; without the placeholder, a sandboxed process could create a project config that loosens the sandbox for later launches. Commit the placeholder or ignore it like any other file.
+
 **Format:** JSONC (`//` and `/* */` comments, trailing commas). A `-c PATH` file may have any name and is parsed the same way.
 
 **Example:**
@@ -596,7 +598,7 @@ All environment variables from the parent process are passed through to the sand
 |-----------|-------------|
 | `ro` paths | Cannot be modified, deleted, or overwritten |
 | `exclude` paths | Contents cannot be read (paths may be detectable as empty placeholders) |
-| Config files | `.agent-sandbox.jsonc` and global config are read-only when present; missing config files can be created and affect future runs |
+| Config files | `.agent-sandbox.jsonc` is read-only, and is created as a `{}` placeholder when missing; the global config is read-only when present |
 | Sandbox detection | `--check` uses the reserved `/run/agent-sandbox` marker (policy mounts cannot override it in the CLI) |
 | Blocked commands | Cannot execute when wrapper set to `false` or operation forbidden |
 | Network (disabled) | No network access when `--network=false` |

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/pflag"
 	"github.com/tailscale/hujson"
@@ -482,6 +484,45 @@ func loadOptionalConfigFile(path, legacyPath string) (Config, bool, error) {
 	}
 
 	return cfg, true, nil
+}
+
+// projectConfigPlaceholder is the content of a project config that
+// createProjectConfigPlaceholder creates. The comment tells the user why the
+// file appeared, and {} changes nothing.
+const projectConfigPlaceholder = "// Created by agent-sandbox so that sandboxed processes cannot create a project config here. Edit it to configure this directory.\n{}\n"
+
+// createProjectConfigPlaceholder creates the project config in workDir when
+// it is missing.
+//
+// newSandbox mounts the project config read-only, but a read-only mount needs
+// an existing file. Without one, a sandboxed process could create the config
+// and loosen the sandbox for the next launch in workDir. A workDir that the
+// user cannot write to is skipped, because a sandboxed process cannot write
+// to it either.
+func createProjectConfigPlaceholder(workDir string, debug *DebugLogger) error {
+	path := filepath.Join(workDir, projectConfigFileName)
+
+	// O_EXCL leaves an existing file, directory or symlink untouched.
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+
+	switch {
+	case errors.Is(err, fs.ErrExist):
+		return nil
+
+	case errors.Is(err, fs.ErrPermission), errors.Is(err, syscall.EROFS):
+		if debug != nil {
+			debug.Logf("project config placeholder: skipped, %s is not writable", workDir)
+		}
+
+		return nil
+
+	case err != nil:
+		return fmt.Errorf("creating project config placeholder %s: %w", path, err)
+	}
+
+	_, err = file.WriteString(projectConfigPlaceholder)
+
+	return errors.Join(err, file.Close())
 }
 
 // parseConfigFile loads and parses a JSONC config file.
