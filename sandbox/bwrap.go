@@ -222,7 +222,10 @@ func (p *planner) build() (*plan, error) {
 		return nil, err
 	}
 
-	p.debugf("resolved filesystem rules=%d", len(resolvedRules))
+	parentPins := pinParentsOfProtectedPaths(resolvedRules)
+	resolvedRules = append(resolvedRules, parentPins...)
+
+	p.debugf("resolved filesystem rules=%d parentPins=%d", len(resolvedRules), len(parentPins))
 
 	fsPlan, err := mountPlanFromResolved(resolvedRules)
 	if err != nil {
@@ -609,6 +612,77 @@ func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]
 	}
 
 	return all, nil
+}
+
+// pinParentsOfProtectedPaths returns a read-write rule for each directory that
+// lies inside a writable mount and above a read-only or excluded path.
+//
+// The kernel refuses to rename or remove a mount point, so a sandboxed process
+// cannot move a protected path aside. It can rename a writable parent that is
+// not a mount point, though. The protected mount then moves along with that
+// parent, and the process can create a writable replacement under the old
+// name, for example a fresh .git directory with its own hooks. Binding each
+// such parent onto itself turns it into a mount point while its contents stay
+// writable.
+func pinParentsOfProtectedPaths(rules []resolvedRule) []resolvedRule {
+	ruleAt := make(map[string]resolvedRule, len(rules))
+	for _, rule := range rules {
+		ruleAt[rule.resolved] = rule
+	}
+
+	var pins []resolvedRule
+
+	for _, rule := range rules {
+		if isWritableRule(rule) {
+			continue
+		}
+
+		// Every parent up to the root needs a check: a mount point that is
+		// itself protected still moves when a writable directory above it
+		// is renamed.
+		for dir := filepath.Dir(rule.resolved); dir != "/"; dir = filepath.Dir(dir) {
+			if _, isMountPoint := ruleAt[dir]; isMountPoint {
+				continue
+			}
+
+			// Below the nearest rule, dir has that rule's access. Without
+			// one, dir belongs to the read-only or empty base filesystem.
+			enclosing, found := nearestRuleAbove(dir, ruleAt)
+			if !found || !isWritableRule(enclosing) {
+				continue
+			}
+
+			pin := resolvedRule{
+				resolved:  dir,
+				pathDepth: pathResolver{}.Depth(dir),
+				kind:      MountReadWriteTry,
+				useTry:    true,
+				isExact:   true,
+				isDir:     true,
+			}
+			ruleAt[dir] = pin
+			pins = append(pins, pin)
+		}
+	}
+
+	return pins
+}
+
+func nearestRuleAbove(dir string, ruleAt map[string]resolvedRule) (resolvedRule, bool) {
+	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
+		rule, ok := ruleAt[parent]
+		if ok {
+			return rule, true
+		}
+
+		if parent == "/" {
+			return resolvedRule{}, false
+		}
+	}
+}
+
+func isWritableRule(rule resolvedRule) bool {
+	return rule.kind == MountReadWrite || rule.kind == MountReadWriteTry
 }
 
 func beatsRule(ruleA, ruleB resolvedRule) bool {

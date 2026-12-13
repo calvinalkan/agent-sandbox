@@ -294,6 +294,8 @@ Three access levels for paths:
 - The Go API provides strict policy mounts (`RO`, `RW`, `Exclude`) plus `ROTry`, `RWTry`, and `ExcludeTry`.
 - `ExcludeFile` and `ExcludeDir` force a specific file/dir mask even when missing (no glob patterns).
 
+**Parents of protected paths:** a directory inside a writable path that contains an `ro` or `exclude` path is pinned. It stays writable but cannot be renamed or removed, because renaming it would move the protected path away and free its original location for a writable replacement.
+
 ### Devices
 
 The sandbox's `/dev` holds only the basic nodes (`null`, `zero`, `random`, `tty`, …). `filesystem.devices` and `--device` expose further device nodes, e.g. `/dev/kvm` for running VMs:
@@ -373,7 +375,7 @@ Presets are built-in named configurations for filesystem access. Users cannot de
 | `@base` | Core sandbox: working directory writable, home directory read-only, temp writable, secrets excluded (~/.ssh, ~/.gnupg, ~/.aws), sandbox config protected |
 | `@caches` | Build tool caches writable (~/.cache, ~/.cache/go-build, ~/.bun, ~/go, ~/.npm, ~/.cargo) |
 | `@agents` | AI coding agent configs writable (~/.codex, ~/.claude, ~/.claude.json, ~/.pi, ~/.gemini, ~/.config/antigravity) |
-| `@git` | Git hooks and config protected (.git/hooks, .git/config), with automatic subdirectory and linked/bare worktree support |
+| `@git` | Git hooks and config protected (.git/hooks, .git/config), plus the pointers that select them in linked worktrees and submodules (the .git file, gitdir/commondir), with automatic subdirectory and linked/bare worktree support |
 | `@git-strict` | Git metadata protected more aggressively: tags and non-current branch refs are read-only (current branch remains writable); supports subdirectories and linked/bare worktrees |
 | `@lint/ts` | TypeScript/JavaScript lint configs protected (biome, eslint, prettier, tsconfig) |
 | `@lint/go` | Go lint configs protected (golangci) |

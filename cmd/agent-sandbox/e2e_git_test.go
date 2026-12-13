@@ -94,6 +94,36 @@ func Test_Git_Hook_Create_Blocked_When_Git_Preset_Enabled(t *testing.T) {
 	}
 }
 
+func Test_Git_Hook_Plant_Blocked_When_Git_Dir_Is_Renamed(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+	run := gitTestRunner(t)
+
+	repo := NewGitRepo(t)
+	repo.WriteFile("README.md", "# Test")
+	repo.Commit("initial")
+
+	hookPath := filepath.Join(repo.Dir, ".git", "hooks", "pre-commit")
+	mustMkdir(t, filepath.Dir(hookPath))
+
+	// The rename would carry the read-only hooks mount away with .git and
+	// leave a writable copy under the original name.
+	_, stderr, code := run("-C", repo.Dir, "sh", "-c", "mv .git .git-old && cp -a .git-old .git && echo pwned > .git/hooks/pre-commit")
+
+	if code == 0 || !strings.Contains(stderr, "Device or resource busy") {
+		t.Errorf("expected renaming .git to fail with EBUSY, got code %d\nstderr: %s", code, stderr)
+	}
+
+	if exists, _ := fileExists(hookPath); exists {
+		t.Error("hook should not have been planted on host")
+	}
+
+	_, err := os.Stat(filepath.Join(repo.Dir, ".git-old"))
+	if err == nil {
+		t.Error(".git should not have been renamed on host")
+	}
+}
+
 func Test_Git_Clean_CombinedFlags_Blocked_When_Git_Preset_Enabled(t *testing.T) {
 	t.Parallel()
 	RequireWrapperMounting(t)
@@ -645,6 +675,38 @@ func Test_Git_Worktree_Blocks_Config_Write_When_Accessed_From_Worktree(t *testin
 	content := mustReadFile(t, configPath)
 	if content != original {
 		t.Error("main repo config was modified from worktree")
+	}
+}
+
+func Test_Git_Worktree_Pointer_Write_Blocked_When_Accessed_From_Worktree(t *testing.T) {
+	t.Parallel()
+	RequireWrapperMounting(t)
+	run := gitTestRunner(t)
+
+	mainRepo := NewGitRepo(t)
+	mainRepo.WriteFile("README.md", "# Test")
+	mainRepo.Commit("initial")
+
+	worktreeDir := filepath.Join(testdataTempDir(t), "wt")
+	mainRepo.AddWorktree(worktreeDir, "feature-branch")
+
+	// Each pointer decides which hooks and config the user's next git command
+	// in this worktree uses.
+	dotGit := filepath.Join(worktreeDir, ".git")
+	gitDir := strings.TrimSpace(strings.TrimPrefix(mustReadFile(t, dotGit), "gitdir:"))
+
+	for _, pointer := range []string{dotGit, filepath.Join(gitDir, "commondir"), filepath.Join(gitDir, "gitdir")} {
+		original := mustReadFile(t, pointer)
+
+		_, stderr, code := run("-C", worktreeDir, "sh", "-c", "echo 'gitdir: /tmp/elsewhere' > "+pointer)
+
+		if code == 0 || !strings.Contains(stderr, "Read-only file system") {
+			t.Errorf("expected rewriting %s to fail as read-only, got code %d\nstderr: %s", pointer, code, stderr)
+		}
+
+		if content := mustReadFile(t, pointer); content != original {
+			t.Errorf("%s was modified: got %q, want %q", pointer, content, original)
+		}
 	}
 }
 
