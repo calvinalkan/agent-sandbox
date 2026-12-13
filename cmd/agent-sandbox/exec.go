@@ -93,6 +93,11 @@ func ExecuteSandbox(ctx context.Context, input *ExecuteSandboxInput) (int, error
 		debug.Phase("sandbox")
 	}
 
+	err = createProjectConfigPlaceholder(cfg.EffectiveCwd, debug)
+	if err != nil {
+		return 0, err
+	}
+
 	sb, err := newSandbox(cfg, sandboxEnv, debug)
 	if err != nil {
 		return 0, err
@@ -251,7 +256,8 @@ func newSandbox(cfg *Config, env sandbox.Environment, debug *DebugLogger) (*sand
 	// Protect the project config from modification by sandboxed processes.
 	//
 	// It lives under the (typically RW) workdir mount, so it must be
-	// re-mounted read-only explicitly.
+	// re-mounted read-only explicitly. ExecuteSandbox has created it if it
+	// was missing, so that the mount always has a file to protect.
 	mounts = append(mounts, sandbox.ROTry(filepath.Join(env.WorkDir, projectConfigFileName)))
 
 	runtimeRoot := filepath.Dir(sandboxBinaryPath)

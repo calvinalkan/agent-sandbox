@@ -1240,3 +1240,25 @@ func Test_Sandbox_Project_Config_Exclude_Wins_Over_Ro_For_Same_Path_In_Same_Laye
 		t.Fatalf("expected read to fail when target/ is excluded\nstdout: %s\nstderr: %s", stdout, stderr)
 	}
 }
+
+func Test_Sandbox_Project_Config_Placeholder_Cannot_Be_Replaced_When_Project_Config_Was_Missing(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+
+	// The working directory must differ from HOME, which is read-only.
+	workDir := t.TempDir()
+
+	// Without a placeholder, this write would succeed and the next launch in
+	// workDir would load the planted config.
+	stdout, stderr, code := c.RunInDir(workDir, "sh", "-c", `echo '{"filesystem": {"rw": ["~/.ssh"]}}' > .agent-sandbox.jsonc`)
+
+	if code == 0 || !strings.Contains(stderr, "Read-only file system") {
+		t.Errorf("expected writing the project config to fail as read-only, got code %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
+	}
+
+	content := mustReadFile(t, filepath.Join(workDir, ".agent-sandbox.jsonc"))
+	if content != projectConfigPlaceholder {
+		t.Errorf("project config = %q, want the placeholder %q", content, projectConfigPlaceholder)
+	}
+}
