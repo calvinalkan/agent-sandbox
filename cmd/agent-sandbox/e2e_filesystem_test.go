@@ -406,6 +406,32 @@ func Test_Sandbox_Specificity_RoChildOfRwParent_Is_Ro(t *testing.T) {
 	}
 }
 
+func Test_Sandbox_Specificity_RoChildOfRwParent_Stays_Ro_When_Parent_Is_Renamed(t *testing.T) {
+	t.Parallel()
+
+	c := NewCLITester(t)
+
+	parentDir := t.TempDir()
+	protectedDir := filepath.Join(parentDir, "src", "auth")
+	protectedFile := filepath.Join(protectedDir, "key")
+
+	mustMkdir(t, protectedDir)
+	mustWriteFile(t, protectedFile, "original")
+
+	// Renaming src would carry the read-only mount of src/auth away with it
+	// and free the original path for a writable replacement.
+	_, stderr, code := c.Run("--rw", parentDir, "--ro", protectedDir, "sh", "-c",
+		"cd "+parentDir+" && mv src src-old && mkdir -p src/auth && echo planted > src/auth/key")
+
+	if code == 0 || !strings.Contains(stderr, "Device or resource busy") {
+		t.Errorf("expected renaming the parent of an ro path to fail with EBUSY, got code %d\nstderr: %s", code, stderr)
+	}
+
+	if content := mustReadFile(t, protectedFile); content != "original" {
+		t.Errorf("protected file was replaced: got %q", content)
+	}
+}
+
 func Test_Sandbox_Specificity_RwChildOfRoParent_Is_Rw(t *testing.T) {
 	t.Parallel()
 

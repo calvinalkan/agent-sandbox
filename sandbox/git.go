@@ -20,10 +20,12 @@ import (
 // When strict is true, it additionally protects refs/heads (except the current
 // branch ref, which remains writable when not in detached HEAD).
 func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
-	gitDir, commonGitDir, err := discoverGitDirs(workDir)
+	dirs, err := discoverGitDirs(workDir)
 	if err != nil {
 		return nil, err
 	}
+
+	dotGit, gitDir, commonGitDir := dirs.dotGit, dirs.gitDir, dirs.commonGitDir
 
 	if gitDir == "" {
 		return nil, nil
@@ -32,6 +34,19 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 	mounts := []Mount{
 		ROTry(filepath.Join(gitDir, "hooks")),
 		ROTry(filepath.Join(gitDir, "config")),
+	}
+
+	if dotGit != gitDir {
+		// In a linked worktree or a submodule, .git is a file that points git
+		// at gitDir, and gitDir points back through its commondir and gitdir
+		// files. A sandboxed process that rewrites one of these pointers can
+		// send the user's next git command to a directory with its own hooks
+		// and config.
+		mounts = append(mounts,
+			ROTry(dotGit),
+			ROTry(filepath.Join(gitDir, "commondir")),
+			ROTry(filepath.Join(gitDir, "gitdir")),
+		)
 	}
 
 	if commonGitDir != "" {
@@ -122,6 +137,15 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 	return mounts, nil
 }
 
+// gitDirs locates the git metadata of a work tree.
+type gitDirs struct {
+	// dotGit is the .git entry in the work tree: the git directory itself, or
+	// a file that points to it.
+	dotGit       string
+	gitDir       string
+	commonGitDir string
+}
+
 // discoverGitDirs discovers the effective git directory for workDir by walking
 // upward from workDir until a .git directory or file is found.
 //
@@ -130,7 +154,7 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 //
 // When workDir is inside a linked worktree, commonGitDir is returned alongside
 // gitDir so shared metadata and hooks/config can be mounted appropriately.
-func discoverGitDirs(workDir string) (string, string, error) {
+func discoverGitDirs(workDir string) (gitDirs, error) {
 	dir := filepath.Clean(workDir)
 
 	var (
@@ -152,42 +176,42 @@ func discoverGitDirs(workDir string) (string, string, error) {
 		}
 
 		if !os.IsNotExist(err) {
-			return "", "", fmt.Errorf("stat git path %q: %w", candidate, err)
+			return gitDirs{}, fmt.Errorf("stat git path %q: %w", candidate, err)
 		}
 
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", "", nil
+			return gitDirs{}, nil
 		}
 
 		dir = parent
 	}
 
 	if info.IsDir() {
-		return gitPath, "", nil
+		return gitDirs{dotGit: gitPath, gitDir: gitPath}, nil
 	}
 
 	// Worktrees commonly use a .git file containing "gitdir: <path>".
 	data, err := os.ReadFile(gitPath)
 	if err != nil {
-		return "", "", fmt.Errorf("read git file %q: %w", gitPath, err)
+		return gitDirs{}, fmt.Errorf("read git file %q: %w", gitPath, err)
 	}
 
 	line := strings.TrimSpace(string(data))
 	if line == "" {
-		return "", "", fmt.Errorf("git file %q is empty", gitPath)
+		return gitDirs{}, fmt.Errorf("git file %q is empty", gitPath)
 	}
 
 	const prefix = "gitdir:"
 
 	if !strings.HasPrefix(strings.ToLower(line), prefix) {
-		return "", "", fmt.Errorf("git file %q does not start with %q", gitPath, prefix)
+		return gitDirs{}, fmt.Errorf("git file %q does not start with %q", gitPath, prefix)
 	}
 
 	gitDirPath := strings.TrimSpace(line[len(prefix):])
 
 	if gitDirPath == "" {
-		return "", "", fmt.Errorf("git file %q has empty gitdir path", gitPath)
+		return gitDirs{}, fmt.Errorf("git file %q has empty gitdir path", gitPath)
 	}
 
 	if !filepath.IsAbs(gitDirPath) {
@@ -196,24 +220,24 @@ func discoverGitDirs(workDir string) (string, string, error) {
 
 	gitDirPath = filepath.Clean(gitDirPath)
 	if !filepath.IsAbs(gitDirPath) {
-		return "", "", fmt.Errorf("gitdir path %q from %q is not absolute", gitDirPath, gitPath)
+		return gitDirs{}, fmt.Errorf("gitdir path %q from %q is not absolute", gitDirPath, gitPath)
 	}
 
 	info, err = os.Stat(gitDirPath)
 	if err != nil {
-		return "", "", fmt.Errorf("gitdir %q not found: %w", gitDirPath, err)
+		return gitDirs{}, fmt.Errorf("gitdir %q not found: %w", gitDirPath, err)
 	}
 
 	if !info.IsDir() {
-		return "", "", fmt.Errorf("gitdir %q is not a directory", gitDirPath)
+		return gitDirs{}, fmt.Errorf("gitdir %q is not a directory", gitDirPath)
 	}
 
 	commonGitDir, err := resolveCommonGitDir(gitDirPath)
 	if err != nil {
-		return "", "", err
+		return gitDirs{}, err
 	}
 
-	return gitDirPath, commonGitDir, nil
+	return gitDirs{dotGit: gitPath, gitDir: gitDirPath, commonGitDir: commonGitDir}, nil
 }
 
 // resolveCommonGitDir locates the shared common git directory for a linked
