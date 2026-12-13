@@ -31,22 +31,20 @@ func gitPresetRules(workDir string, strict bool) ([]Mount, error) {
 		return nil, nil
 	}
 
+	// Besides hooks and config, protect the pointers that decide which hooks
+	// and config git uses: commondir and gitdir in gitDir, which exist in
+	// linked worktrees, and the .git file of a linked worktree or submodule.
+	// A sandboxed process that rewrites one of them can send the user's next
+	// git command to a directory with its own hooks and config.
 	mounts := []Mount{
 		ROTry(filepath.Join(gitDir, "hooks")),
 		ROTry(filepath.Join(gitDir, "config")),
+		ROTry(filepath.Join(gitDir, "commondir")),
+		ROTry(filepath.Join(gitDir, "gitdir")),
 	}
 
 	if dotGit != gitDir {
-		// In a linked worktree or a submodule, .git is a file that points git
-		// at gitDir, and gitDir points back through its commondir and gitdir
-		// files. A sandboxed process that rewrites one of these pointers can
-		// send the user's next git command to a directory with its own hooks
-		// and config.
-		mounts = append(mounts,
-			ROTry(dotGit),
-			ROTry(filepath.Join(gitDir, "commondir")),
-			ROTry(filepath.Join(gitDir, "gitdir")),
-		)
+		mounts = append(mounts, ROTry(dotGit))
 	}
 
 	if commonGitDir != "" {
