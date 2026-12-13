@@ -8,6 +8,12 @@
 
 **Platform:** Linux only (requires bwrap and Linux namespaces)
 
+### Scope
+
+agent-sandbox guards against an agent's mistakes, such as writing outside the project, and against an agent that works around the checks that judge its work, for example by editing a git hook, a lint config or the `Makefile` instead of fixing the code. It keeps those files read-only and blocks git commands that skip checks.
+
+It is not a security boundary against an agent that sets out to escape. Such an agent can still reach the network and use whatever the sandbox leaves writable. Run untrusted agents under stronger isolation, such as a separate user account or a virtual machine.
+
 ---
 
 ### Command Structure
