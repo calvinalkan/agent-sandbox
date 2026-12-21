@@ -520,15 +520,15 @@ const (
 	MountRoBindData
 
 	// MountReadOnlyTry grants read-only access to a path pattern but is skipped if
-	// it does not exist at planning time (ROTry helper).
+	// it does not exist or cannot be looked up at planning time (ROTry helper).
 	MountReadOnlyTry
 
 	// MountReadWriteTry grants read-write access to a path pattern but is skipped
-	// if it does not exist at planning time (RWTry helper).
+	// if it does not exist or cannot be looked up at planning time (RWTry helper).
 	MountReadWriteTry
 
 	// MountExcludeTry hides a path pattern inside the sandbox but is skipped if it
-	// does not exist at planning time (ExcludeTry helper).
+	// does not exist or cannot be looked up at planning time (ExcludeTry helper).
 	MountExcludeTry
 
 	// MountExcludeFile hides a path by masking it with an unreadable empty file.
@@ -548,7 +548,9 @@ func RO(path string) Mount {
 
 // ROTry grants read-only access to a path pattern.
 //
-// If the path does not exist on the host at planning time, it is ignored.
+// If the path does not exist on the host at planning time, or the user may not
+// look it up because a directory on the way denies search permission, it is
+// ignored.
 func ROTry(path string) Mount {
 	return Mount{Kind: MountReadOnlyTry, Dst: path}
 }
@@ -563,7 +565,9 @@ func RW(path string) Mount {
 
 // RWTry grants read-write access to a path pattern.
 //
-// If the path does not exist on the host at planning time, it is ignored.
+// If the path does not exist on the host at planning time, or the user may not
+// look it up because a directory on the way denies search permission, it is
+// ignored.
 func RWTry(path string) Mount {
 	return Mount{Kind: MountReadWriteTry, Dst: path}
 }
@@ -578,7 +582,9 @@ func Exclude(path string) Mount {
 
 // ExcludeTry hides a path pattern inside the sandbox.
 //
-// If the path does not exist on the host at planning time, it is ignored.
+// If the path does not exist on the host at planning time, or the user may not
+// look it up because a directory on the way denies search permission, it is
+// ignored.
 func ExcludeTry(path string) Mount {
 	return Mount{Kind: MountExcludeTry, Dst: path}
 }

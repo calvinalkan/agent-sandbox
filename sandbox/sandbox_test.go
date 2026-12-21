@@ -1452,6 +1452,38 @@ func Test_Sandbox_TryMounts_SkipMissing_When_Paths_Do_Not_Exist(t *testing.T) {
 	}
 }
 
+func Test_Sandbox_TryMounts_SkipUnreachable_When_Parent_Denies_Search(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+
+	env := newTestEnv(t, testEnvConfig{
+		Mounts: []sandbox.Mount{
+			sandbox.ROTry("locked/ro"),
+			sandbox.RWTry("locked/rw"),
+			sandbox.ExcludeTry("locked/exclude"),
+		},
+	})
+
+	// The paths exist, so only the locked parent can make them unreachable.
+	lockedDir := filepath.Join(env.workDir, "locked")
+	for _, name := range []string{"ro", "rw", "exclude"} {
+		mustCreateDir(t, filepath.Join(lockedDir, name))
+	}
+
+	mustLockDir(t, lockedDir)
+
+	cmd := env.mustCommand(t, "true")
+
+	for _, name := range []string{"ro", "rw", "exclude"} {
+		if slices.Contains(cmd.Args, filepath.Join(lockedDir, name)) {
+			t.Fatalf("expected unreachable %s path to be skipped, args: %v", name, cmd.Args)
+		}
+	}
+}
+
 func Test_Sandbox_DirectMounts_Appear_When_Configured(t *testing.T) {
 	t.Parallel()
 
@@ -2622,6 +2654,24 @@ func Test_Sandbox_PolicyMounts_ReturnError_When_Path_Missing(t *testing.T) {
 	mustCommandError(t, &cfg, env, "resolves to missing path", "true")
 }
 
+func Test_Sandbox_PolicyMounts_ReturnError_When_Parent_Denies_Search(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+
+	env, _ := newEnvWithHostEnv(t, nil)
+
+	lockedDir := filepath.Join(env.WorkDir, "locked")
+	mustCreateDir(t, filepath.Join(lockedDir, "ro"))
+	mustLockDir(t, lockedDir)
+
+	cfg := sandbox.Config{Filesystem: sandbox.Filesystem{Presets: []string{"!@all"}, Mounts: []sandbox.Mount{sandbox.RO("locked/ro")}}}
+
+	mustCommandError(t, &cfg, env, "permission denied", "true")
+}
+
 func Test_Sandbox_PolicyMounts_ApplyExactBeatsGlob_When_BothMatchSamePath(t *testing.T) {
 	t.Parallel()
 
@@ -3590,6 +3640,20 @@ func mustCreateDir(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("mkdir %q: %v", path, err)
 	}
+}
+
+// mustLockDir removes every permission from dir, so the test user cannot look
+// up any path below it. The permissions come back before t.TempDir removes the
+// tree: cleanups run last-registered first.
+func mustLockDir(t *testing.T, dir string) {
+	t.Helper()
+
+	err := os.Chmod(dir, 0)
+	if err != nil {
+		t.Fatalf("chmod %q: %v", dir, err)
+	}
+
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 }
 
 func mustCreateExecutable(t *testing.T, path string) {

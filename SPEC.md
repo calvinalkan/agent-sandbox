@@ -298,6 +298,7 @@ Three access levels for paths:
 
 **Missing path behavior:**
 - `filesystem.ro`/`rw`/`exclude` and `--ro`/`--rw`/`--exclude` ignore missing paths and globs that match nothing (best-effort).
+- They also ignore paths the user may not look up, because a directory on the way denies search permission. The sandboxed process runs as the same user and cannot reach such a path either. systemd's `InaccessiblePaths=` hides directories this way: a service that masks `/run/user` can still run a config that names `/run/user/1000/bus`.
 - Invalid glob patterns are errors.
 - The Go API provides strict policy mounts (`RO`, `RW`, `Exclude`) plus `ROTry`, `RWTry`, and `ExcludeTry`.
 - `ExcludeFile` and `ExcludeDir` force a specific file/dir mask even when missing (no glob patterns).
@@ -623,6 +624,7 @@ All environment variables from the parent process are passed through to the sand
 | Unknown preset referenced | Error, exit |
 | Invalid glob pattern | Error, exit |
 | Path doesn't exist (`filesystem.ro/rw/exclude`, `--ro/--rw/--exclude`) | Skip silently |
+| Path can't be looked up: permission denied on a directory on the way (`filesystem.ro/rw/exclude`, `--ro/--rw/--exclude`) | Skip silently |
 | Glob matches nothing (`filesystem.ro/rw/exclude`, `--ro/--rw/--exclude`) | Skip silently |
 | Running as root | Error, refuse to run |
 | Home directory not found (with @base) | Error, exit |

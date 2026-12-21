@@ -413,13 +413,20 @@ type resolvedRule struct {
 //   - exact path mounts beat glob mounts
 //   - for equal specificity, later mounts win
 //
-// Missing paths and dangling symlinks:
+// Missing paths, dangling symlinks, and paths the user may not look up (a
+// directory on the way denies search permission):
 //   - for *Try policy mounts, they are skipped silently
 //   - for strict policy mounts, they are returned as errors
+//
+// A path the user may not look up is skipped like a missing one because the
+// sandboxed process runs as the same user and cannot reach it either. systemd's
+// InaccessiblePaths= hides directories this way, so a service can mask
+// /run/user while a config still names a socket below it.
 func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]resolvedRule, error) {
 	winners := make(map[string]resolvedRule)
 
 	skippedMissingTotal := 0
+	skippedUnreachableTotal := 0
 	skippedEmptyTotal := 0
 	globNoMatchTotal := 0
 	missingExamples := make([]string, 0, 5)
@@ -549,6 +556,16 @@ func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]
 					return nil, fmt.Errorf("policy mount %d (%s) %q resolves to missing path %q", i, mountKindName(mount.Kind), mount.Dst, match)
 				}
 
+				if allowMissing && os.IsPermission(err) {
+					skippedUnreachableTotal++
+
+					if debugf != nil {
+						debugf("filesystem mounts: path unreachable (ignored) dst=%q path=%q: %v", mount.Dst, match, err)
+					}
+
+					continue
+				}
+
 				return nil, fmt.Errorf("resolve path %q (mount %d): %w", match, i, err)
 			}
 
@@ -572,6 +589,16 @@ func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]
 					}
 
 					return nil, fmt.Errorf("policy mount %d (%s) %q resolved to missing path %q", i, mountKindName(mount.Kind), mount.Dst, resolved)
+				}
+
+				if allowMissing && os.IsPermission(err) {
+					skippedUnreachableTotal++
+
+					if debugf != nil {
+						debugf("filesystem mounts: path unreachable (ignored) dst=%q path=%q: %v", mount.Dst, resolved, err)
+					}
+
+					continue
 				}
 
 				return nil, fmt.Errorf("stat resolved path %q (mount %d): %w", resolved, i, err)
@@ -599,7 +626,7 @@ func resolveAndDedupRules(mounts []Mount, paths pathResolver, debugf Debugf) ([]
 	}
 
 	if debugf != nil {
-		debugf("filesystem mounts: summary total=%d resolved=%d skippedMissing=%d skippedEmpty=%d globNoMatch=%d", len(mounts), len(winners), skippedMissingTotal, skippedEmptyTotal, globNoMatchTotal)
+		debugf("filesystem mounts: summary total=%d resolved=%d skippedMissing=%d skippedUnreachable=%d skippedEmpty=%d globNoMatch=%d", len(mounts), len(winners), skippedMissingTotal, skippedUnreachableTotal, skippedEmptyTotal, globNoMatchTotal)
 
 		if len(missingExamples) > 0 {
 			debugf("filesystem mounts: skipped missing examples=%q", missingExamples)
